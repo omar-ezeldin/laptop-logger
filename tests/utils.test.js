@@ -4,6 +4,7 @@ import {
   buildWhatsAppUrl,
   getContactDisplayName,
   getContactSubtitle,
+  getShopSalespeople,
   normalizePhoneKey,
   sanitizeTelHref,
 } from '../src/utils/phoneUtils.js';
@@ -17,8 +18,9 @@ import {
   parseStorageGb,
 } from '../src/utils/formatters.js';
 import { createEmptyLaptopDraft } from '../src/utils/specPresets.js';
+import { getSettings } from '../src/db/storage.js';
 
-describe('phoneUtils', () => {
+describe('phoneUtils & shop salespeople', () => {
   it('sanitizes tel links preserving leading plus', () => {
     expect(sanitizeTelHref('+1 (555) 014-8200')).toBe('tel:+15550148200');
     expect(sanitizeTelHref('0100 123 4567')).toBe('tel:01001234567');
@@ -33,7 +35,7 @@ describe('phoneUtils', () => {
   });
 
   it('prefers salesmanName for display and WhatsApp inquiry greeting', () => {
-    const contact = { salesmanName: 'Ahmed', label: 'Salesman', number: '+15550148200' };
+    const contact = { salesmanName: 'Ahmed', label: 'Salesman', number: '+201001112222' };
     expect(getContactDisplayName(contact)).toBe('Ahmed');
     expect(getContactSubtitle(contact)).toBe('Salesman');
 
@@ -53,19 +55,53 @@ describe('phoneUtils', () => {
   });
 
   it('falls back cleanly when salesmanName is absent', () => {
-    expect(getContactDisplayName({ label: 'Shop Desk', number: '+15550001' })).toBe('Shop Desk');
-    expect(getContactSubtitle({ label: 'Shop Desk', number: '+15550001' })).toBe('');
-    expect(getContactDisplayName({ number: '+15550001' })).toBe('+15550001');
+    expect(getContactDisplayName({ label: 'Shop Desk', number: '+201000001' })).toBe('Shop Desk');
+    expect(getContactSubtitle({ label: 'Shop Desk', number: '+201000001' })).toBe('');
+    expect(getContactDisplayName({ number: '+201000001' })).toBe('+201000001');
+  });
+
+  it('aggregates same-salesman laptop counts and distinct salesmen within a shop', () => {
+    const shop = {
+      id: 'shop-1',
+      name: 'Tech Plaza',
+      phones: [{ id: 's1', salesmanName: 'Reception', number: '+201000000001', label: 'Shop Desk', isWhatsApp: false }],
+    };
+    const laptops = [
+      {
+        id: 'l1',
+        shopId: 'shop-1',
+        phones: [{ id: 'p1', salesmanName: 'Youssef', number: '+201001112222', label: 'Salesman', isWhatsApp: true }],
+      },
+      {
+        id: 'l2',
+        shopId: 'shop-1',
+        phones: [{ id: 'p2', salesmanName: 'Youssef', number: '+201001112222', label: 'Salesman', isWhatsApp: true }],
+      },
+      {
+        id: 'l3',
+        shopId: 'shop-1',
+        phones: [{ id: 'p3', salesmanName: 'Omar', number: '+201009998888', label: 'Salesman', isWhatsApp: true }],
+      },
+    ];
+
+    const people = getShopSalespeople(shop, laptops);
+    expect(people).toHaveLength(3);
+    expect(people.find((p) => p.salesmanName === 'Youssef')?.laptopCount).toBe(2);
+    expect(people.find((p) => p.salesmanName === 'Omar')?.laptopCount).toBe(1);
+    expect(people.find((p) => p.salesmanName === 'Reception')?.laptopCount).toBe(0);
   });
 
   it('normalizes phone keys', () => {
-    expect(normalizePhoneKey('+1 (555) 123-4567')).toBe('15551234567');
+    expect(normalizePhoneKey('+20 (100) 123-4567')).toBe('201001234567');
   });
 });
 
-describe('formatters & presets', () => {
-  it('starts createEmptyLaptopDraft with all specs, stock, warranty, and extras unset', () => {
-    const draft = createEmptyLaptopDraft('shop-1', 'EGP');
+describe('formatters, EGP default & RAM specs', () => {
+  it('defaults currency to EGP in settings and empty drafts while keeping all specs unset', () => {
+    localStorage.clear();
+    expect(getSettings().defaultCurrency).toBe('EGP');
+
+    const draft = createEmptyLaptopDraft('shop-1');
     expect(draft.shopId).toBe('shop-1');
     expect(draft.currency).toBe('EGP');
     expect(draft.brand).toBe('');
@@ -74,6 +110,8 @@ describe('formatters & presets', () => {
     expect(draft.stockStatus).toBe('');
     expect(draft.warranty).toBe('');
     expect(draft.extras).toEqual([]);
+    expect(draft.specs.ramConfig).toBe('');
+    expect(draft.specs.ramSpeed).toBe('');
     for (const val of Object.values(draft.specs)) {
       expect(val).toBe('');
     }
@@ -85,24 +123,27 @@ describe('formatters & presets', () => {
     expect(getStockMeta('in_stock')).toEqual({ id: 'in_stock', label: 'In Stock' });
   });
 
-  it('returns only populated spec cells and empty strings for unset summary fields', () => {
+  it('includes ramConfig and ramSpeed in spec summary and populated spec cells', () => {
     expect(getPopulatedSpecCells({})).toEqual([]);
-    expect(getPopulatedSpecCells({ ramSize: '32GB' })).toEqual([
-      { key: 'ram', label: 'RAM', value: '32GB' },
+    expect(getPopulatedSpecCells({ ramSize: '16GB', ramConfig: 'On-board + 1 Slot', ramSpeed: '5600 MHz' })).toEqual([
+      { key: 'ram', label: 'RAM', value: '16GB · 5600 MHz · On-board + 1 Slot' },
     ]);
 
     const emptySummary = formatSpecSummary({});
     expect(emptySummary.cpu).toBe('');
     expect(emptySummary.gpu).toBe('');
     expect(emptySummary.ram).toBe('');
+    expect(emptySummary.ramConfig).toBe('');
+    expect(emptySummary.ramSpeed).toBe('');
     expect(emptySummary.storage).toBe('');
     expect(emptySummary.display).toBe('');
   });
 
-  it('formats prices cleanly across currencies', () => {
+  it('formats prices cleanly defaulting to EGP', () => {
+    expect(formatPrice(48500)).toBe('E£ 48,500');
     expect(formatPrice(1299, 'USD')).toBe('$1,299');
     expect(formatPrice(48500, 'EGP')).toBe('E£ 48,500');
-    expect(formatPrice(null, 'USD')).toBe('Price TBD');
+    expect(formatPrice(null, 'EGP')).toBe('Price TBD');
   });
 
   it('parses RAM and storage values for sorting', () => {
@@ -111,7 +152,7 @@ describe('formatters & presets', () => {
     expect(parseStorageGb('2TB')).toBe(2048);
   });
 
-  it('builds spec summaries when fields are set', () => {
+  it('builds full spec summaries including RAM speed and slot config', () => {
     const summary = formatSpecSummary({
       cpuFamily: 'Core Ultra 7',
       cpuModel: '155H',
@@ -119,6 +160,8 @@ describe('formatters & presets', () => {
       gpuVram: '8GB',
       ramSize: '16GB',
       ramType: 'DDR5',
+      ramSpeed: '5600 MHz',
+      ramConfig: '2 Slots',
       storageSize: '1TB',
       storageType: 'NVMe Gen4',
       screenSize: '16"',
@@ -127,6 +170,7 @@ describe('formatters & presets', () => {
     });
     expect(summary.cpu).toBe('Core Ultra 7 155H');
     expect(summary.gpu).toBe('RTX 4060 8GB');
+    expect(summary.ram).toBe('16GB DDR5 · 5600 MHz · 2 Slots');
     expect(summary.display).toBe('16" OLED 120Hz');
   });
 

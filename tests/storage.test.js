@@ -162,24 +162,24 @@ describe('IndexedDB storage & backup', () => {
     expect(await getAllShops()).toHaveLength(2);
   });
 
-  it('persists partial laptop with unset specs, unset stock, and salesmanName across backup round-trip', async () => {
+  it('persists partial laptop with RAM config/speed, unset stock, and salesmanName across backup round-trip', async () => {
     await saveShop({ id: 'qs-1', name: 'QuickShop', location: '', phones: [] });
     await saveLaptop({
       id: 'partial-1',
       shopId: 'qs-1',
       brand: 'Lenovo',
       model: 'Legion',
-      price: 1250,
-      currency: 'USD',
+      price: 48500,
+      currency: 'EGP',
       stockStatus: '',
       warranty: '',
       extras: [],
-      specs: {},
+      specs: { ramSize: '16GB', ramConfig: 'On-board + 1 Slot', ramSpeed: '5600 MHz' },
       phones: [
         {
           id: 'c-1',
           salesmanName: 'Ahmed',
-          number: '+15550778899',
+          number: '+201007788999',
           label: 'Salesman',
           isWhatsApp: true,
         },
@@ -194,9 +194,14 @@ describe('IndexedDB storage & backup', () => {
 
     const restored = await getAllLaptops();
     expect(restored).toHaveLength(1);
+    expect(restored[0].currency).toBe('EGP');
     expect(restored[0].stockStatus).toBe('');
-    expect(restored[0].specs).toEqual({});
+    expect(restored[0].specs).toEqual({
+      ramSize: '16GB',
+      ramConfig: 'On-board + 1 Slot',
+      ramSpeed: '5600 MHz',
+    });
     expect(restored[0].phones[0].salesmanName).toBe('Ahmed');
-    expect(restored[0].phones[0].number).toBe('+15550778899');
+    expect(restored[0].phones[0].number).toBe('+201007788999');
   });
 });

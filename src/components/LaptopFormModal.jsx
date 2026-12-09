@@ -14,7 +14,11 @@ import { ChipSelect } from './ChipSelect.jsx';
 import { usePhotoUrl } from '../hooks/usePhotoUrl.js';
 import { processImageFile } from '../utils/imageProcessor.js';
 import { formatPrice, generateId } from '../utils/formatters.js';
-import { getContactDisplayName, normalizePhoneKey } from '../utils/phoneUtils.js';
+import {
+  getContactDisplayName,
+  getContactMatchKey,
+  getShopSalespeople,
+} from '../utils/phoneUtils.js';
 import {
   BRANDS,
   BUNDLE_EXTRAS,
@@ -26,7 +30,9 @@ import {
   OS_OPTIONS,
   PHONE_LABELS,
   PHOTO_CAPTIONS,
+  RAM_CONFIGS,
   RAM_SIZES,
+  RAM_SPEEDS,
   RAM_TYPES,
   SCREEN_PANELS,
   SCREEN_REFRESH,
@@ -45,11 +51,11 @@ const WIZARD_STEPS = [
   { id: 'price', shortLabel: 'Price', title: 'What is the price?', hint: 'Enter the quoted price and currency, or skip to fill later.' },
   { id: 'cpu', shortLabel: 'CPU', title: 'Which processor (CPU)?', hint: 'Choose a CPU family and optional chip number.' },
   { id: 'gpu', shortLabel: 'GPU', title: 'Which graphics card (GPU)?', hint: 'Pick Integrated or a dedicated GPU. Leave unset if unknown.' },
-  { id: 'ram', shortLabel: 'RAM', title: 'How much RAM?', hint: 'Choose memory capacity and optional RAM type.' },
+  { id: 'ram', shortLabel: 'RAM', title: 'RAM size, slots & speed?', hint: 'Choose capacity, slot layout (2 slots / on-board), speed, or type—skip anything unknown.' },
   { id: 'storage', shortLabel: 'Storage', title: 'How much SSD storage?', hint: 'Choose storage capacity and optional drive type.' },
   { id: 'display', shortLabel: 'Display', title: 'What screen specs?', hint: 'Pick size, panel, or refresh rate—leave any unknown option unset.' },
   { id: 'photos', shortLabel: 'Photos', title: 'Take or attach photos', hint: 'Snap the laptop, spec sticker, or price tag directly.' },
-  { id: 'contacts', shortLabel: 'Salesman', title: 'Salesman & phone numbers', hint: 'Save the salesman name and number for quick calls or WhatsApp.' },
+  { id: 'contacts', shortLabel: 'Salesman', title: 'Salesman & phone numbers', hint: 'Pick a salesman from this shop or enter a new salesman name and number.' },
   { id: 'extras', shortLabel: 'More', title: 'Availability, warranty & notes', hint: 'Optional stock status, warranty, OS, bundle extras, and notes.' },
 ];
 
@@ -61,6 +67,19 @@ function createBlankContactRow() {
     label: 'Salesman',
     isWhatsApp: true,
   };
+}
+
+function cloneContacts(contacts = []) {
+  const cleaned = (contacts || [])
+    .filter((p) => (p.number || '').trim() || (p.salesmanName || '').trim())
+    .map((p) => ({
+      id: generateId(),
+      salesmanName: p.salesmanName || '',
+      number: p.number || '',
+      label: p.label || 'Salesman',
+      isWhatsApp: p.isWhatsApp ?? true,
+    }));
+  return cleaned.length > 0 ? cleaned : [createBlankContactRow()];
 }
 
 function ExistingPhotoThumb({
@@ -148,11 +167,13 @@ export function LaptopFormModal({
   open,
   initialLaptop,
   preselectedShopId,
+  preselectedPhones = [],
   shops,
   allLaptops,
   defaultCurrency,
   onSaveShop,
   onSaveLaptop,
+  onSavedAnother,
   onClose,
 }) {
   const isEditing = Boolean(initialLaptop?.id);
@@ -199,13 +220,6 @@ export function LaptopFormModal({
       return;
     }
     if (initialLaptop) {
-      const existingPhones = (initialLaptop.phones || []).map((p) => ({
-        id: p.id || generateId(),
-        salesmanName: p.salesmanName || '',
-        number: p.number || '',
-        label: p.label || 'Salesman',
-        isWhatsApp: p.isWhatsApp ?? true,
-      }));
       setDraft({
         ...createEmptyLaptopDraft(initialLaptop.shopId, defaultCurrency),
         ...initialLaptop,
@@ -214,7 +228,7 @@ export function LaptopFormModal({
           ...createEmptyLaptopDraft().specs,
           ...(initialLaptop.specs || {}),
         },
-        phones: existingPhones.length > 0 ? existingPhones : [createBlankContactRow()],
+        phones: cloneContacts(initialLaptop.phones || []),
         extras: [...(initialLaptop.extras || [])],
         photoIds: [...(initialLaptop.photoIds || [])],
       });
@@ -227,7 +241,7 @@ export function LaptopFormModal({
       const targetShopId = preselectedShopId || '';
       setDraft({
         ...createEmptyLaptopDraft(targetShopId, defaultCurrency),
-        phones: [createBlankContactRow()],
+        phones: cloneContacts(preselectedPhones),
       });
       setCoverPhotoId('');
       setCreatingShopInline(false);
@@ -244,7 +258,7 @@ export function LaptopFormModal({
     setRemovedPhotoIds([]);
     setUpdatedCaptions({});
     setFormError('');
-  }, [clearAutoAdvance, defaultCurrency, initialLaptop, open, preselectedShopId]);
+  }, [clearAutoAdvance, defaultCurrency, initialLaptop, open, preselectedPhones, preselectedShopId]);
 
   useEffect(() => {
     return () => {
@@ -295,30 +309,28 @@ export function LaptopFormModal({
     [draft.shopId, shops]
   );
 
-  // Quick-fill contact suggestions from selected shop and sibling laptops in the same shop
-  const suggestedShopPhones = useMemo(() => {
-    if (!draft.shopId || creatingShopInline) return [];
-    const seenKeys = new Set(
-      (draft.phones || [])
-        .map((p) => normalizePhoneKey(p.number))
-        .filter(Boolean)
-    );
-    const suggestions = [];
-    const candidates = [
-      ...(selectedShop?.phones || []),
-      ...allLaptops
-        .filter((l) => l.shopId === draft.shopId)
-        .flatMap((l) => l.phones || []),
-    ];
+  const shopSalespeople = useMemo(() => {
+    if (!selectedShop || creatingShopInline) return [];
+    const shopLaptops = allLaptops.filter((l) => l.shopId === selectedShop.id);
+    return getShopSalespeople(selectedShop, shopLaptops);
+  }, [allLaptops, creatingShopInline, selectedShop]);
 
-    for (const phone of candidates) {
-      const key = normalizePhoneKey(phone.number);
-      if (!key || seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      suggestions.push(phone);
+  const selectedContactKeys = useMemo(() => {
+    const keys = new Set();
+    for (const p of draft.phones || []) {
+      const k = getContactMatchKey(p);
+      if (k) keys.add(k);
     }
-    return suggestions;
-  }, [allLaptops, creatingShopInline, draft.phones, draft.shopId, selectedShop]);
+    return keys;
+  }, [draft.phones]);
+
+  const activeContactsList = useMemo(
+    () =>
+      (draft.phones || []).filter(
+        (p) => (p.number || '').trim().length > 0 || (p.salesmanName || '').trim().length > 0
+      ),
+    [draft.phones]
+  );
 
   const remainingExistingIds = useMemo(
     () => (draft.photoIds || []).filter((id) => !removedPhotoIds.includes(id)),
@@ -341,7 +353,12 @@ export function LaptopFormModal({
         case 'gpu':
           return Boolean(draft.specs.gpu || draft.specs.gpuVram);
         case 'ram':
-          return Boolean(draft.specs.ramSize || draft.specs.ramType);
+          return Boolean(
+            draft.specs.ramSize ||
+              draft.specs.ramConfig ||
+              draft.specs.ramSpeed ||
+              draft.specs.ramType
+          );
         case 'storage':
           return Boolean(draft.specs.storageSize || draft.specs.storageType);
         case 'display':
@@ -351,9 +368,7 @@ export function LaptopFormModal({
         case 'photos':
           return remainingExistingIds.length + pendingPhotos.length > 0;
         case 'contacts':
-          return (draft.phones || []).some(
-            (p) => (p.number || '').trim().length > 0 || (p.salesmanName || '').trim().length > 0
-          );
+          return activeContactsList.length > 0;
         case 'extras':
           return Boolean(
             draft.stockStatus ||
@@ -368,6 +383,7 @@ export function LaptopFormModal({
       }
     },
     [
+      activeContactsList.length,
       creatingShopInline,
       draft,
       inlineShopName,
@@ -394,8 +410,10 @@ export function LaptopFormModal({
           return [draft.specs.cpuFamily, draft.specs.cpuModel.trim()].filter(Boolean).join(' ');
         case 'gpu':
           return [draft.specs.gpu, draft.specs.gpuVram].filter(Boolean).join(' ');
-        case 'ram':
-          return [draft.specs.ramSize, draft.specs.ramType].filter(Boolean).join(' ');
+        case 'ram': {
+          const ramBase = [draft.specs.ramSize, draft.specs.ramType].filter(Boolean).join(' ');
+          return [ramBase, draft.specs.ramSpeed, draft.specs.ramConfig].filter(Boolean).join(' · ');
+        }
         case 'storage':
           return [draft.specs.storageSize, draft.specs.storageType].filter(Boolean).join(' ');
         case 'display':
@@ -410,14 +428,10 @@ export function LaptopFormModal({
           const count = remainingExistingIds.length + pendingPhotos.length;
           return count > 0 ? `${count} photo${count === 1 ? '' : 's'}` : '';
         }
-        case 'contacts': {
-          const valid = (draft.phones || []).filter(
-            (p) => (p.number || '').trim().length > 0 || (p.salesmanName || '').trim().length > 0
-          );
-          return valid.length > 0
-            ? valid.map((c) => getContactDisplayName(c)).join(', ')
+        case 'contacts':
+          return activeContactsList.length > 0
+            ? activeContactsList.map((c) => getContactDisplayName(c)).join(', ')
             : '';
-        }
         case 'extras': {
           const stockLabel = STOCK_STATUSES.find((s) => s.id === draft.stockStatus)?.label;
           return [stockLabel, draft.warranty, draft.specs.os, ...draft.extras]
@@ -429,6 +443,7 @@ export function LaptopFormModal({
       }
     },
     [
+      activeContactsList,
       creatingShopInline,
       draft,
       inlineShopName,
@@ -486,7 +501,13 @@ export function LaptopFormModal({
       case 'ram':
         setDraft((prev) => ({
           ...prev,
-          specs: { ...prev.specs, ramSize: '', ramType: '' },
+          specs: {
+            ...prev.specs,
+            ramSize: '',
+            ramConfig: '',
+            ramSpeed: '',
+            ramType: '',
+          },
         }));
         break;
       case 'storage':
@@ -575,9 +596,42 @@ export function LaptopFormModal({
     }
   };
 
+  const toggleShopSalesperson = (sp) => {
+    const targetKey = getContactMatchKey(sp);
+    if (!targetKey) return;
+
+    setDraft((prev) => {
+      const exists = (prev.phones || []).some((p) => getContactMatchKey(p) === targetKey);
+      if (exists) {
+        const filtered = (prev.phones || []).filter((p) => getContactMatchKey(p) !== targetKey);
+        return {
+          ...prev,
+          phones: filtered.length > 0 ? filtered : [createBlankContactRow()],
+        };
+      }
+
+      const isSingleBlank =
+        prev.phones.length === 1 &&
+        !prev.phones[0].number.trim() &&
+        !prev.phones[0].salesmanName.trim();
+
+      const copied = {
+        id: generateId(),
+        salesmanName: sp.salesmanName || '',
+        number: sp.number || '',
+        label: sp.label || 'Salesman',
+        isWhatsApp: sp.isWhatsApp ?? true,
+      };
+
+      return {
+        ...prev,
+        phones: isSingleBlank ? [copied] : [...prev.phones, copied],
+      };
+    });
+  };
+
   const addPhoneRow = (prefill = null) => {
     setDraft((prev) => {
-      // If the only existing row is completely blank and we're copying a suggestion, replace the blank row cleanly
       const isSingleBlank =
         prefill &&
         prev.phones.length === 1 &&
@@ -647,8 +701,7 @@ export function LaptopFormModal({
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const persistLaptop = async ({ resetForAnother = false } = {}) => {
     clearAutoAdvance();
     setFormError('');
 
@@ -666,7 +719,7 @@ export function LaptopFormModal({
 
     setSaving(true);
     try {
-      const cleanPhones = (draft.phones || [])
+      let cleanPhones = (draft.phones || [])
         .map((p) => ({
           id: p.id || generateId(),
           salesmanName: (p.salesmanName || '').trim(),
@@ -677,32 +730,39 @@ export function LaptopFormModal({
         .filter((p) => p.number.length > 0 || p.salesmanName.length > 0);
 
       let finalShopId = draft.shopId || '';
+      let shopDisplayName = selectedShop?.name || '';
+
       if (creatingShopInline && inlineShopName.trim()) {
-        const inlinePhones =
+        const inlineContact =
           inlineShopPhone.trim() || inlineShopSalesman.trim()
-            ? [
-                {
-                  id: generateId(),
-                  salesmanName: inlineShopSalesman.trim(),
-                  number: inlineShopPhone.trim(),
-                  label: 'Shop Contact',
-                  isWhatsApp: true,
-                },
-              ]
-            : [];
+            ? {
+                id: generateId(),
+                salesmanName: inlineShopSalesman.trim(),
+                number: inlineShopPhone.trim(),
+                label: 'Salesman',
+                isWhatsApp: true,
+              }
+            : null;
+
         const createdShop = await onSaveShop({
           name: inlineShopName.trim(),
           location: inlineShopLocation.trim(),
-          phones: inlinePhones,
+          phones: inlineContact ? [inlineContact] : [],
           notes: '',
         });
         finalShopId = createdShop.id;
+        shopDisplayName = createdShop.name;
+
+        // Carry inline shop salesman onto this laptop automatically if user hasn't entered another contact
+        if (inlineContact && cleanPhones.length === 0) {
+          cleanPhones = [{ ...inlineContact, id: generateId() }];
+        }
       }
 
       const parsedPrice =
         draft.price === '' || draft.price === null ? null : Number(draft.price);
 
-      await onSaveLaptop(
+      const saved = await onSaveLaptop(
         {
           ...draft,
           shopId: finalShopId,
@@ -717,10 +777,35 @@ export function LaptopFormModal({
           pendingPhotos,
           removedPhotoIds,
           updatedCaptions,
-        }
+        },
+        { silentToast: resetForAnother }
       );
 
-      onClose();
+      if (resetForAnother) {
+        for (const p of pendingPhotos) {
+          if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+        }
+        setDraft({
+          ...createEmptyLaptopDraft(finalShopId, saved.currency || defaultCurrency),
+          phones: cloneContacts(cleanPhones),
+        });
+        setCreatingShopInline(false);
+        setInlineShopName('');
+        setInlineShopLocation('');
+        setInlineShopSalesman('');
+        setInlineShopPhone('');
+        setPendingPhotos([]);
+        setRemovedPhotoIds([]);
+        setUpdatedCaptions({});
+        setCoverPhotoId('');
+        setShowCustomBrand(false);
+        setSlideDirection('next');
+        setViewMode('wizard');
+        setStepIndex(1);
+        onSavedAnother?.(saved, shopDisplayName);
+      } else {
+        onClose();
+      }
     } catch (err) {
       setFormError(err?.message || 'Failed to save laptop.');
     } finally {
@@ -728,9 +813,18 @@ export function LaptopFormModal({
     }
   };
 
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await persistLaptop({ resetForAnother: false });
+  };
+
   const currentFilled = isStepFilled(currentStep.id);
   const progressPct = ((stepIndex + 1) / WIZARD_STEPS.length) * 100;
   const seriesOptions = MODEL_SERIES_BY_BRAND[draft.brand] || [];
+  const activeShopLabel =
+    (creatingShopInline && inlineShopName.trim()) || selectedShop?.name || '';
+  const showContextBar =
+    viewMode === 'wizard' && (Boolean(activeShopLabel) || activeContactsList.length > 0);
 
   const renderStepContent = () => {
     switch (currentStep.id) {
@@ -833,7 +927,7 @@ export function LaptopFormModal({
                       type="tel"
                       inputMode="tel"
                       className="text-input"
-                      placeholder="+1 555..."
+                      placeholder="+20 100..."
                       value={inlineShopPhone}
                       onChange={(e) => setInlineShopPhone(e.target.value)}
                     />
@@ -963,7 +1057,7 @@ export function LaptopFormModal({
         return (
           <div className="wizard-step-fields">
             <label className="field-group">
-              <span className="field-label">Quoted Price</span>
+              <span className="field-label">Quoted Price ({draft.currency})</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -1067,11 +1161,27 @@ export function LaptopFormModal({
             />
 
             <ChipSelect
+              label="RAM Slot Config (optional)"
+              options={RAM_CONFIGS}
+              value={draft.specs.ramConfig}
+              onChange={(val) => updateSpec('ramConfig', val)}
+              customPlaceholder="e.g. 2×16GB, LPCAMM2"
+            />
+
+            <ChipSelect
+              label="RAM Speed (optional)"
+              options={RAM_SPEEDS}
+              value={draft.specs.ramSpeed}
+              onChange={(val) => updateSpec('ramSpeed', val)}
+              customPlaceholder="e.g. 6000 MHz"
+            />
+
+            <ChipSelect
               label="RAM Type (optional)"
               options={RAM_TYPES}
               value={draft.specs.ramType}
               onChange={(val) => updateSpec('ramType', val)}
-              customPlaceholder="e.g. DDR5-5600"
+              customPlaceholder="e.g. DDR5X"
             />
           </div>
         );
@@ -1218,23 +1328,37 @@ export function LaptopFormModal({
       case 'contacts':
         return (
           <div className="wizard-step-fields">
-            {suggestedShopPhones.length > 0 && (
+            {shopSalespeople.length > 0 && (
               <div className="field-group">
-                <span className="field-label">Quick-copy from {selectedShop?.name}:</span>
-                <div className="chip-grid">
-                  {suggestedShopPhones.map((sp) => (
-                    <button
-                      key={sp.id || sp.number}
-                      type="button"
-                      className="spec-chip"
-                      onClick={() => addPhoneRow(sp)}
-                    >
-                      <PlusIcon size={13} />
-                      <span>
-                        {getContactDisplayName(sp)} · {sp.number}
-                      </span>
-                    </button>
-                  ))}
+                <span className="field-label">Salespeople at {selectedShop?.name}:</span>
+                <div className="wizard-preset-grid" role="group" aria-label="Salespeople at shop">
+                  {shopSalespeople.map((sp) => {
+                    const key = getContactMatchKey(sp);
+                    const selected = selectedContactKeys.has(key);
+                    const subParts = [
+                      sp.number,
+                      sp.laptopCount > 0
+                        ? `${sp.laptopCount} laptop${sp.laptopCount === 1 ? '' : 's'}`
+                        : sp.label,
+                    ].filter(Boolean);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`wizard-preset-tile ${selected ? 'is-selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => toggleShopSalesperson(sp)}
+                      >
+                        <span className="wizard-preset-main">
+                          {selected && <CheckIcon size={14} />}
+                          <span>{getContactDisplayName(sp)}</span>
+                        </span>
+                        {subParts.length > 0 && (
+                          <span className="wizard-preset-sub tabular">{subParts.join(' · ')}</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1260,7 +1384,7 @@ export function LaptopFormModal({
                       type="tel"
                       inputMode="tel"
                       className="text-input"
-                      placeholder="+1 555..."
+                      placeholder="+20 100..."
                       value={phone.number || ''}
                       onChange={(e) => updatePhoneRow(phone.id, { number: e.target.value })}
                     />
@@ -1317,7 +1441,9 @@ export function LaptopFormModal({
               onClick={() => addPhoneRow()}
             >
               <PlusIcon size={16} />
-              <span>Add Another Contact</span>
+              <span>
+                {selectedShop ? 'New Salesman at this Shop' : 'Add Another Contact'}
+              </span>
             </button>
           </div>
         );
@@ -1518,6 +1644,32 @@ export function LaptopFormModal({
             </div>
           )}
 
+          {showContextBar && (
+            <div className="wizard-context-bar">
+              {activeShopLabel && (
+                <button
+                  type="button"
+                  className="wizard-context-chip"
+                  onClick={() => goToStep(0)}
+                >
+                  <ShopIcon size={13} />
+                  <span>{activeShopLabel}</span>
+                </button>
+              )}
+              {activeContactsList.length > 0 && (
+                <button
+                  type="button"
+                  className="wizard-context-chip"
+                  onClick={() => goToStep(10)}
+                >
+                  <span>
+                    Salesman: {activeContactsList.map((c) => getContactDisplayName(c)).join(', ')}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
           {viewMode === 'overview' ? (
             <div className="wizard-overview-list">
               {WIZARD_STEPS.map((step, idx) => {
@@ -1565,21 +1717,30 @@ export function LaptopFormModal({
           )}
         </div>
 
-        <div className="modal-footer wizard-footer">
+        <div className="modal-footer wizard-footer" style={{ flexWrap: 'wrap' }}>
           {viewMode === 'overview' ? (
             <>
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1 }}
                 onClick={() => goToStep(0)}
               >
                 Step-by-Step
               </button>
+              {!isEditing && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={saving || processingPhotos}
+                  onClick={() => persistLaptop({ resetForAnother: true })}
+                >
+                  Save &amp; Log Another
+                </button>
+              )}
               <button
                 type="submit"
                 className="btn btn-primary"
-                style={{ flex: 2 }}
+                style={{ flex: 1 }}
                 disabled={saving || processingPhotos}
               >
                 {saving ? 'Saving...' : isEditing ? 'Update Laptop' : 'Save Laptop'}
@@ -1607,14 +1768,26 @@ export function LaptopFormModal({
                   {currentFilled ? 'Next' : "Don't know / Skip"}
                 </button>
               ) : (
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{ flex: 1 }}
-                  disabled={saving || processingPhotos}
-                >
-                  {saving ? 'Saving...' : isEditing ? 'Update Laptop' : 'Save Laptop'}
-                </button>
+                <>
+                  {!isEditing && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={saving || processingPhotos}
+                      onClick={() => persistLaptop({ resetForAnother: true })}
+                    >
+                      Save &amp; Log Another
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ flex: 1 }}
+                    disabled={saving || processingPhotos}
+                  >
+                    {saving ? 'Saving...' : isEditing ? 'Update Laptop' : 'Save Laptop'}
+                  </button>
+                </>
               )}
             </>
           )}

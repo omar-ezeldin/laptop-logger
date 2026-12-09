@@ -51,6 +51,7 @@ export function LaptopDetailModal({
   onClose,
   onEdit,
   onDuplicate,
+  onLogAnotherSameSalesman,
   onDelete,
   onToggleShortlist,
   onToggleCompare,
@@ -67,12 +68,16 @@ export function LaptopDetailModal({
     ['CPU', [specs.cpuFamily, specs.cpuModel].filter(Boolean).join(' ')],
     ['Graphics', [specs.gpu, specs.gpuVram].filter(Boolean).join(' ')],
     ['RAM', [specs.ramSize, specs.ramType].filter(Boolean).join(' ')],
+    ['RAM Config', specs.ramConfig],
+    ['RAM Speed', specs.ramSpeed],
     ['Storage', [specs.storageSize, specs.storageType].filter(Boolean).join(' ')],
     ['Display', [specs.screenSize, specs.screenPanel, specs.screenRefresh].filter(Boolean).join(' ')],
     ['OS', specs.os],
     ['SKU / Model #', laptop.sku],
     ['Warranty', laptop.warranty],
   ].filter(([, val]) => Boolean(val));
+
+  const canLogSameSalesman = Boolean(laptop.shopId || (laptop.phones && laptop.phones.length > 0));
 
   return (
     <div
@@ -261,6 +266,15 @@ export function LaptopDetailModal({
             <CloneIcon size={15} />
             <span>Duplicate</span>
           </button>
+          {canLogSameSalesman && onLogAnotherSameSalesman && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onLogAnotherSameSalesman(laptop)}
+            >
+              <span>+ Same Salesman</span>
+            </button>
+          )}
           <button
             type="button"
             className={`btn btn-sm ${isCompared ? 'btn-primary' : 'btn-secondary'}`}

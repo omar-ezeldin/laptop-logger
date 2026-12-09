@@ -44,7 +44,18 @@ export const GPUS = [
 export const GPU_VRAMS = ['4GB', '6GB', '8GB', '12GB', '16GB'];
 
 export const RAM_SIZES = ['8GB', '16GB', '24GB', '32GB', '64GB'];
-export const RAM_TYPES = ['DDR5', 'LPDDR5X', 'DDR4', 'Unified'];
+export const RAM_CONFIGS = ['2 Slots', 'On-board', 'On-board + 1 Slot', '1 Slot'];
+export const RAM_SPEEDS = [
+  '3200 MHz',
+  '4800 MHz',
+  '5200 MHz',
+  '5600 MHz',
+  '6400 MHz',
+  '7467 MHz',
+  '7500 MHz',
+  '8533 MHz',
+];
+export const RAM_TYPES = ['DDR5', 'LPDDR5X', 'DDR4', 'LPDDR5', 'Unified'];
 
 export const STORAGE_SIZES = ['256GB', '512GB', '1TB', '2TB', '4TB'];
 export const STORAGE_TYPES = ['NVMe Gen4', 'NVMe SSD', 'Dual Slot'];
@@ -105,8 +116,8 @@ export const MODEL_SERIES_BY_BRAND = {
 };
 
 export const CURRENCIES = [
-  { code: 'USD', symbol: '$', label: 'USD ($)' },
   { code: 'EGP', symbol: 'E£', label: 'EGP (E£)' },
+  { code: 'USD', symbol: '$', label: 'USD ($)' },
   { code: 'EUR', symbol: '€', label: 'EUR (€)' },
   { code: 'GBP', symbol: '£', label: 'GBP (£)' },
   { code: 'SAR', symbol: 'SAR', label: 'SAR' },
@@ -116,7 +127,7 @@ export const CURRENCIES = [
   { code: 'INR', symbol: '₹', label: 'INR (₹)' },
 ];
 
-export function createEmptyLaptopDraft(shopId = '', defaultCurrency = 'USD') {
+export function createEmptyLaptopDraft(shopId = '', defaultCurrency = 'EGP') {
   return {
     shopId,
     brand: '',
@@ -133,6 +144,8 @@ export function createEmptyLaptopDraft(shopId = '', defaultCurrency = 'USD') {
       gpu: '',
       gpuVram: '',
       ramSize: '',
+      ramConfig: '',
+      ramSpeed: '',
       ramType: '',
       storageSize: '',
       storageType: '',

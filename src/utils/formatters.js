@@ -4,7 +4,7 @@ export function getCurrencyMeta(code) {
   return CURRENCIES.find((c) => c.code === code) || { code: code || 'USD', symbol: code || '$' };
 }
 
-export function formatPrice(price, currency = 'USD') {
+export function formatPrice(price, currency = 'EGP') {
   if (price === null || price === undefined || price === '') return 'Price TBD';
   const num = Number(price);
   if (!Number.isFinite(num)) return 'Price TBD';
@@ -45,14 +45,24 @@ export function formatSpecSummary(specs = {}) {
     specs.gpu && specs.gpu !== 'Integrated'
       ? [specs.gpu, specs.gpuVram].filter(Boolean).join(' ')
       : specs.gpu || '';
-  const ram = [specs.ramSize, specs.ramType].filter(Boolean).join(' ');
+  const ramBase = [specs.ramSize, specs.ramType].filter(Boolean).join(' ');
+  const ram = [ramBase, specs.ramSpeed, specs.ramConfig].filter(Boolean).join(' · ');
   const storage = [specs.storageSize, specs.storageType].filter(Boolean).join(' ');
   const display = [specs.screenSize, specs.screenPanel, specs.screenRefresh]
     .filter(Boolean)
     .join(' ');
   const os = specs.os || '';
 
-  return { cpu, gpu, ram, storage, display, os };
+  return {
+    cpu,
+    gpu,
+    ram,
+    ramConfig: specs.ramConfig || '',
+    ramSpeed: specs.ramSpeed || '',
+    storage,
+    display,
+    os,
+  };
 }
 
 export function getPopulatedSpecCells(specs = {}) {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftIcon,
   CopyIcon,
@@ -13,7 +13,9 @@ import { LaptopCard } from './LaptopCard.jsx';
 import {
   buildWhatsAppUrl,
   getContactDisplayName,
+  getContactMatchKey,
   getContactSubtitle,
+  getShopSalespeople,
   sanitizeTelHref,
 } from '../utils/phoneUtils.js';
 
@@ -25,12 +27,32 @@ export function ShopDetailView({
   onEditShop,
   onDeleteShop,
   onAddLaptopHere,
+  onAddLaptopWithSalesman,
   onOpenLaptopDetail,
   onToggleShortlist,
   onToggleCompare,
   onOpenLightbox,
   onCopyText,
 }) {
+  const [salesmanFilterKey, setSalesmanFilterKey] = useState('all');
+
+  const salespeople = useMemo(
+    () => (shop ? getShopSalespeople(shop, laptops) : []),
+    [laptops, shop]
+  );
+
+  const laptopSalespeople = useMemo(
+    () => salespeople.filter((sp) => sp.laptopCount > 0),
+    [salespeople]
+  );
+
+  const filteredLaptops = useMemo(() => {
+    if (salesmanFilterKey === 'all') return laptops;
+    return laptops.filter((laptop) =>
+      (laptop.phones || []).some((p) => getContactMatchKey(p) === salesmanFilterKey)
+    );
+  }, [laptops, salesmanFilterKey]);
+
   if (!shop) {
     return (
       <div className="empty-state">
@@ -78,48 +100,64 @@ export function ShopDetailView({
           </div>
         </div>
 
-        {shop.phones?.length > 0 && (
+        {salespeople.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {shop.phones.map((phone) => {
-              const displayName = getContactDisplayName(phone);
-              const subtitle = getContactSubtitle(phone);
-              const hasNumber = Boolean((phone.number || '').trim());
+            <span className="field-label">Salespeople &amp; Contacts ({salespeople.length})</span>
+            {salespeople.map((person) => {
+              const displayName = getContactDisplayName(person);
+              const subtitle = getContactSubtitle(person);
+              const hasNumber = Boolean((person.number || '').trim());
               return (
-                <div key={phone.id || `${phone.salesmanName}-${phone.number}`} className="phone-contact-card">
+                <div key={person.key} className="phone-contact-card">
                   <div className="phone-contact-meta">
                     <span className="phone-contact-label">
                       {displayName}
                       {subtitle ? ` · ${subtitle}` : ''}
+                      {person.laptopCount > 0
+                        ? ` · ${person.laptopCount} laptop${person.laptopCount === 1 ? '' : 's'}`
+                        : ''}
                     </span>
-                    {hasNumber && <span className="phone-contact-number">{phone.number}</span>}
+                    {hasNumber && <span className="phone-contact-number">{person.number}</span>}
                   </div>
-                  {hasNumber && (
-                    <div className="phone-contact-btns">
-                      <a href={sanitizeTelHref(phone.number)} className="phone-action-link is-call">
-                        <PhoneIcon size={14} />
-                        <span>Call</span>
-                      </a>
-                      {phone.isWhatsApp && (
-                        <a
-                          href={buildWhatsAppUrl(phone.number)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="phone-action-link is-wa"
-                        >
-                          <WhatsAppIcon size={14} />
-                          <span>WhatsApp</span>
+                  <div className="phone-contact-btns">
+                    {hasNumber && (
+                      <>
+                        <a href={sanitizeTelHref(person.number)} className="phone-action-link is-call">
+                          <PhoneIcon size={14} />
+                          <span>Call</span>
                         </a>
-                      )}
+                        {person.isWhatsApp && (
+                          <a
+                            href={buildWhatsAppUrl(person.number)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="phone-action-link is-wa"
+                          >
+                            <WhatsAppIcon size={14} />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onCopyText(person.number, 'Phone number copied')}
+                          aria-label={`Copy ${person.number}`}
+                        >
+                          <CopyIcon size={14} />
+                        </button>
+                      </>
+                    )}
+                    {onAddLaptopWithSalesman && (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => onCopyText(phone.number, 'Phone number copied')}
-                        aria-label={`Copy ${phone.number}`}
+                        onClick={() => onAddLaptopWithSalesman(shop.id, person)}
                       >
-                        <CopyIcon size={14} />
+                        <PlusIcon size={14} />
+                        <span>Log with {displayName}</span>
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -144,21 +182,51 @@ export function ShopDetailView({
         </div>
       </div>
 
-      <div className="view-header">
-        <div>
+      <div className="view-header" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <h2 className="view-title" style={{ fontSize: 18 }}>
-            Laptops at this Shop ({laptops.length})
+            Laptops at this Shop ({filteredLaptops.length})
           </h2>
         </div>
+
+        {laptopSalespeople.length >= 2 && (
+          <div className="chip-scroll-row" role="group" aria-label="Filter by salesman">
+            <button
+              type="button"
+              className={`filter-pill ${salesmanFilterKey === 'all' ? 'is-selected' : ''}`}
+              onClick={() => setSalesmanFilterKey('all')}
+            >
+              All ({laptops.length})
+            </button>
+            {laptopSalespeople.map((sp) => (
+              <button
+                key={sp.key}
+                type="button"
+                className={`filter-pill ${salesmanFilterKey === sp.key ? 'is-selected' : ''}`}
+                onClick={() => setSalesmanFilterKey(sp.key)}
+              >
+                {getContactDisplayName(sp)} ({sp.laptopCount})
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {laptops.length === 0 ? (
+      {filteredLaptops.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">
             <LaptopIcon size={26} />
           </div>
-          <h2>No laptops logged at {shop.name} yet</h2>
-          <p>Tap below to record the first laptop you inspect in this store.</p>
+          <h2>
+            {laptops.length === 0
+              ? `No laptops logged at ${shop.name} yet`
+              : 'No laptops match this salesman filter'}
+          </h2>
+          <p>
+            {laptops.length === 0
+              ? 'Tap below to record the first laptop you inspect in this store.'
+              : 'Tap All above or log another laptop with this salesman.'}
+          </p>
           <button
             type="button"
             className="btn btn-primary"
@@ -170,7 +238,7 @@ export function ShopDetailView({
         </div>
       ) : (
         <div className="laptops-grid">
-          {laptops.map((laptop) => (
+          {filteredLaptops.map((laptop) => (
             <LaptopCard
               key={laptop.id}
               laptop={laptop}

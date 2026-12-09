@@ -1,6 +1,6 @@
 const DB_NAME = 'laptop-logger-db';
 const DB_VERSION = 1;
-const SETTINGS_KEY = 'laptop_logger_settings_v1';
+const SETTINGS_KEY = 'laptop_logger_settings_v2';
 
 let dbPromise = null;
 
@@ -235,13 +235,13 @@ export async function clearAllData() {
 export function getSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { defaultCurrency: 'USD' };
+    if (!raw) return { defaultCurrency: 'EGP' };
     const parsed = JSON.parse(raw);
     return {
-      defaultCurrency: parsed.defaultCurrency || 'USD',
+      defaultCurrency: parsed.defaultCurrency || 'EGP',
     };
   } catch {
-    return { defaultCurrency: 'USD' };
+    return { defaultCurrency: 'EGP' };
   }
 }
 

@@ -53,6 +53,7 @@ export function App() {
     open: false,
     laptop: null,
     preselectedShopId: '',
+    preselectedPhones: [],
   });
   const [detailLaptopId, setDetailLaptopId] = useState('');
   const [shopFormState, setShopFormState] = useState({
@@ -136,11 +137,12 @@ export function App() {
     [notify]
   );
 
-  const openNewLaptop = useCallback((shopId = '') => {
+  const openNewLaptop = useCallback((shopId = '', preselectedPhones = []) => {
     setLaptopFormState({
       open: true,
       laptop: null,
       preselectedShopId: shopId,
+      preselectedPhones,
     });
   }, []);
 
@@ -150,6 +152,7 @@ export function App() {
       open: true,
       laptop,
       preselectedShopId: laptop.shopId || '',
+      preselectedPhones: [],
     });
   }, []);
 
@@ -321,6 +324,16 @@ export function App() {
                 });
               }}
               onAddLaptopHere={(shopId) => openNewLaptop(shopId)}
+              onAddLaptopWithSalesman={(shopId, person) =>
+                openNewLaptop(shopId, [
+                  {
+                    salesmanName: person.salesmanName || '',
+                    number: person.number || '',
+                    label: person.label || 'Salesman',
+                    isWhatsApp: person.isWhatsApp ?? true,
+                  },
+                ])
+              }
               onOpenLaptopDetail={(laptop) => setDetailLaptopId(laptop.id)}
               onToggleShortlist={toggleShortlist}
               onToggleCompare={toggleCompare}
@@ -415,16 +428,33 @@ export function App() {
         open={laptopFormState.open}
         initialLaptop={laptopFormState.laptop}
         preselectedShopId={laptopFormState.preselectedShopId}
+        preselectedPhones={laptopFormState.preselectedPhones}
         shops={shops}
         allLaptops={laptops}
         defaultCurrency={defaultCurrency}
         onSaveShop={createOrUpdateShop}
-        onSaveLaptop={async (payload, photoOps) => {
+        onSaveLaptop={async (payload, photoOps, opts = {}) => {
           const saved = await createOrUpdateLaptop(payload, photoOps);
-          notify(laptopFormState.laptop ? 'Laptop updated' : 'Laptop logged');
+          if (!opts.silentToast) {
+            notify(laptopFormState.laptop ? 'Laptop updated' : 'Laptop logged');
+          }
           return saved;
         }}
-        onClose={() => setLaptopFormState({ open: false, laptop: null, preselectedShopId: '' })}
+        onSavedAnother={(_saved, shopName) => {
+          notify(
+            shopName
+              ? `Laptop saved — ready for next laptop at ${shopName}`
+              : 'Laptop saved — ready for next laptop'
+          );
+        }}
+        onClose={() =>
+          setLaptopFormState({
+            open: false,
+            laptop: null,
+            preselectedShopId: '',
+            preselectedPhones: [],
+          })
+        }
       />
 
       <LaptopDetailModal
@@ -440,8 +470,13 @@ export function App() {
             open: true,
             laptop: copy,
             preselectedShopId: copy.shopId,
+            preselectedPhones: [],
           });
           notify('Duplicated inside same shop — adjust specs & save');
+        }}
+        onLogAnotherSameSalesman={(laptop) => {
+          setDetailLaptopId('');
+          openNewLaptop(laptop.shopId || '', laptop.phones || []);
         }}
         onDelete={(laptop) => {
           setConfirmState({

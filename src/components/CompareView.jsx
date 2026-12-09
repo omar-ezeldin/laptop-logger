@@ -245,6 +245,22 @@ export function CompareView({
                 ))}
               </tr>
               <tr>
+                <th scope="row">RAM Config</th>
+                {selectedLaptops.map((l) => (
+                  <td key={l.id} className="mono">
+                    {l.specs?.ramConfig || '—'}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">RAM Speed</th>
+                {selectedLaptops.map((l) => (
+                  <td key={l.id} className="mono">
+                    {l.specs?.ramSpeed || '—'}
+                  </td>
+                ))}
+              </tr>
+              <tr>
                 <th scope="row">Storage</th>
                 {selectedLaptops.map((l) => (
                   <td key={l.id} className="mono">
