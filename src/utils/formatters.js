@@ -35,27 +35,36 @@ export function parseStorageGb(storageSize) {
 }
 
 export function getStockMeta(statusId) {
-  return (
-    STOCK_STATUSES.find((s) => s.id === statusId) || {
-      id: 'in_stock',
-      label: 'In Stock',
-    }
-  );
+  if (!statusId) return null;
+  return STOCK_STATUSES.find((s) => s.id === statusId) || null;
 }
 
 export function formatSpecSummary(specs = {}) {
-  const cpu = [specs.cpuFamily, specs.cpuModel].filter(Boolean).join(' ') || 'CPU —';
+  const cpu = [specs.cpuFamily, specs.cpuModel].filter(Boolean).join(' ');
   const gpu =
     specs.gpu && specs.gpu !== 'Integrated'
       ? [specs.gpu, specs.gpuVram].filter(Boolean).join(' ')
-      : specs.gpu || 'GPU —';
-  const ram = [specs.ramSize, specs.ramType].filter(Boolean).join(' ') || 'RAM —';
-  const storage = [specs.storageSize, specs.storageType].filter(Boolean).join(' ') || 'SSD —';
-  const display =
-    [specs.screenSize, specs.screenPanel, specs.screenRefresh].filter(Boolean).join(' ') ||
-    'Display —';
+      : specs.gpu || '';
+  const ram = [specs.ramSize, specs.ramType].filter(Boolean).join(' ');
+  const storage = [specs.storageSize, specs.storageType].filter(Boolean).join(' ');
+  const display = [specs.screenSize, specs.screenPanel, specs.screenRefresh]
+    .filter(Boolean)
+    .join(' ');
+  const os = specs.os || '';
 
-  return { cpu, gpu, ram, storage, display };
+  return { cpu, gpu, ram, storage, display, os };
+}
+
+export function getPopulatedSpecCells(specs = {}) {
+  const summary = formatSpecSummary(specs);
+  return [
+    { key: 'cpu', label: 'CPU', value: summary.cpu },
+    { key: 'gpu', label: 'GPU', value: summary.gpu },
+    { key: 'ram', label: 'RAM', value: summary.ram },
+    { key: 'storage', label: 'Storage', value: summary.storage },
+    { key: 'display', label: 'Display', value: summary.display },
+    { key: 'os', label: 'OS', value: summary.os },
+  ].filter((cell) => Boolean(cell.value));
 }
 
 export function formatBytes(bytes) {

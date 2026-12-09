@@ -129,8 +129,8 @@ export async function seedDemoTrip() {
     name: 'Apex Tech Hub',
     location: 'Bostan Mall, Floor 2, Unit B14',
     phones: [
-      { id: generateId(), number: '+15550148200', label: 'Shop Desk', isWhatsApp: false },
-      { id: generateId(), number: '+15550148201', label: 'Store WhatsApp', isWhatsApp: true },
+      { id: generateId(), salesmanName: 'Reception', number: '+15550148200', label: 'Shop Desk', isWhatsApp: false },
+      { id: generateId(), salesmanName: 'Mona', number: '+15550148201', label: 'Store WhatsApp', isWhatsApp: true },
     ],
     notes: 'Authorized Lenovo & ASUS partner. Accepts zero-fee 6-month installment.',
     createdAt: now - 3600_000 * 4,
@@ -142,7 +142,7 @@ export async function seedDemoTrip() {
     name: 'Metro Digital Store',
     location: 'Downtown Tech Arcade, Suite 108',
     phones: [
-      { id: generateId(), number: '+15550193310', label: 'Main Line', isWhatsApp: true },
+      { id: generateId(), salesmanName: 'Hossam', number: '+15550193310', label: 'Main Line', isWhatsApp: true },
     ],
     notes: 'Good pricing on HP Victus and MacBook Air sealed units.',
     createdAt: now - 3600_000 * 3,
@@ -177,8 +177,8 @@ export async function seedDemoTrip() {
         os: 'Windows 11',
       },
       phones: [
-        { id: generateId(), number: '+15550148255', label: 'Karim (Sales)', isWhatsApp: true },
-        { id: generateId(), number: '+15550148200', label: 'Shop Desk', isWhatsApp: false },
+        { id: generateId(), salesmanName: 'Karim', number: '+15550148255', label: 'Salesman', isWhatsApp: true },
+        { id: generateId(), salesmanName: 'Reception', number: '+15550148200', label: 'Shop Desk', isWhatsApp: false },
       ],
       shortlisted: true,
       notes: 'Clean cooling vents, 100% sRGB 1600p panel. Salesman promised free wireless mouse if bought this week.',
@@ -210,7 +210,7 @@ export async function seedDemoTrip() {
         os: 'Windows 11',
       },
       phones: [
-        { id: generateId(), number: '+15550148201', label: 'Store WhatsApp', isWhatsApp: true },
+        { id: generateId(), salesmanName: 'Mona', number: '+15550148201', label: 'Store WhatsApp', isWhatsApp: true },
       ],
       shortlisted: true,
       notes: 'Ultra light 1.2kg aluminum build, vibrant 2.8K OLED panel. Last sealed box in stock.',
@@ -242,8 +242,8 @@ export async function seedDemoTrip() {
         os: 'DOS / No OS',
       },
       phones: [
-        { id: generateId(), number: '+15550193399', label: 'Tarek (Gaming Dept)', isWhatsApp: true },
-        { id: generateId(), number: '+15550193310', label: 'Main Line', isWhatsApp: true },
+        { id: generateId(), salesmanName: 'Tarek', number: '+15550193399', label: 'Gaming Dept', isWhatsApp: true },
+        { id: generateId(), salesmanName: 'Hossam', number: '+15550193310', label: 'Main Line', isWhatsApp: true },
       ],
       shortlisted: false,
       notes: 'Already upgraded to 32GB DDR5 by distributor. Ships without Windows preinstalled.',
@@ -275,7 +275,7 @@ export async function seedDemoTrip() {
         os: 'macOS',
       },
       phones: [
-        { id: generateId(), number: '+15550193310', label: 'Main Line', isWhatsApp: true },
+        { id: generateId(), salesmanName: 'Hossam', number: '+15550193310', label: 'Main Line', isWhatsApp: true },
       ],
       shortlisted: false,
       notes: '16GB Midnight color arrives in 48 hours from distributor warehouse; $100 deposit to reserve.',

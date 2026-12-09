@@ -161,4 +161,42 @@ describe('IndexedDB storage & backup', () => {
     await importBackupData(preview.data, 'merge');
     expect(await getAllShops()).toHaveLength(2);
   });
+
+  it('persists partial laptop with unset specs, unset stock, and salesmanName across backup round-trip', async () => {
+    await saveShop({ id: 'qs-1', name: 'QuickShop', location: '', phones: [] });
+    await saveLaptop({
+      id: 'partial-1',
+      shopId: 'qs-1',
+      brand: 'Lenovo',
+      model: 'Legion',
+      price: 1250,
+      currency: 'USD',
+      stockStatus: '',
+      warranty: '',
+      extras: [],
+      specs: {},
+      phones: [
+        {
+          id: 'c-1',
+          salesmanName: 'Ahmed',
+          number: '+15550778899',
+          label: 'Salesman',
+          isWhatsApp: true,
+        },
+      ],
+      photoIds: [],
+    });
+
+    const json = await exportBackupJson();
+    const preview = parseBackupFile(json);
+    await clearAllData();
+    await importBackupData(preview.data, 'replace');
+
+    const restored = await getAllLaptops();
+    expect(restored).toHaveLength(1);
+    expect(restored[0].stockStatus).toBe('');
+    expect(restored[0].specs).toEqual({});
+    expect(restored[0].phones[0].salesmanName).toBe('Ahmed');
+    expect(restored[0].phones[0].number).toBe('+15550778899');
+  });
 });

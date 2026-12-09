@@ -10,7 +10,12 @@ import {
   WhatsAppIcon,
 } from './Icons.jsx';
 import { LaptopCard } from './LaptopCard.jsx';
-import { buildWhatsAppUrl, sanitizeTelHref } from '../utils/phoneUtils.js';
+import {
+  buildWhatsAppUrl,
+  getContactDisplayName,
+  getContactSubtitle,
+  sanitizeTelHref,
+} from '../utils/phoneUtils.js';
 
 export function ShopDetailView({
   shop,
@@ -75,39 +80,49 @@ export function ShopDetailView({
 
         {shop.phones?.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {shop.phones.map((phone) => (
-              <div key={phone.id || phone.number} className="phone-contact-card">
-                <div className="phone-contact-meta">
-                  <span className="phone-contact-label">{phone.label || 'Shop Contact'}</span>
-                  <span className="phone-contact-number">{phone.number}</span>
-                </div>
-                <div className="phone-contact-btns">
-                  <a href={sanitizeTelHref(phone.number)} className="phone-action-link is-call">
-                    <PhoneIcon size={14} />
-                    <span>Call</span>
-                  </a>
-                  {phone.isWhatsApp && (
-                    <a
-                      href={buildWhatsAppUrl(phone.number)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="phone-action-link is-wa"
-                    >
-                      <WhatsAppIcon size={14} />
-                      <span>WhatsApp</span>
-                    </a>
+            {shop.phones.map((phone) => {
+              const displayName = getContactDisplayName(phone);
+              const subtitle = getContactSubtitle(phone);
+              const hasNumber = Boolean((phone.number || '').trim());
+              return (
+                <div key={phone.id || `${phone.salesmanName}-${phone.number}`} className="phone-contact-card">
+                  <div className="phone-contact-meta">
+                    <span className="phone-contact-label">
+                      {displayName}
+                      {subtitle ? ` · ${subtitle}` : ''}
+                    </span>
+                    {hasNumber && <span className="phone-contact-number">{phone.number}</span>}
+                  </div>
+                  {hasNumber && (
+                    <div className="phone-contact-btns">
+                      <a href={sanitizeTelHref(phone.number)} className="phone-action-link is-call">
+                        <PhoneIcon size={14} />
+                        <span>Call</span>
+                      </a>
+                      {phone.isWhatsApp && (
+                        <a
+                          href={buildWhatsAppUrl(phone.number)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="phone-action-link is-wa"
+                        >
+                          <WhatsAppIcon size={14} />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => onCopyText(phone.number, 'Phone number copied')}
+                        aria-label={`Copy ${phone.number}`}
+                      >
+                        <CopyIcon size={14} />
+                      </button>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onCopyText(phone.number, 'Phone number copied')}
-                    aria-label={`Copy ${phone.number}`}
-                  >
-                    <CopyIcon size={14} />
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

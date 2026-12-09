@@ -17,11 +17,12 @@ SpecLog uses a high-contrast **Daylight Retail-Field** visual language built for
 
 ## Layout & Breakpoints
 
-- **Mobile (`320px–899px`)**: Sticky top bar, single-column (`320–639px`) or 2-column (`640–899px`) card grid, fixed 4-tab Bottom Navigation Bar, thumb-zone floating `+ Log Laptop` CTA, and slide-up full-height modal sheets.
-- **Desktop (`>= 900px`)**: Persistent `240px` left rail in `#131C1F`, multi-column card grid (2 cols at `640px+`, 3 cols at `1220px+`), and centered `680px` modal dialogs.
+- **Mobile (`320px–899px`)**: Sticky top bar, single-column (`320–639px`) or 2-column (`640–899px`) card grid, fixed 4-tab Bottom Navigation Bar, thumb-zone floating `+ Log Laptop` CTA, and full-height (`94dvh`) guided wizard sheet.
+- **Desktop (`>= 900px`)**: Persistent `240px` left rail in `#131C1F`, multi-column card grid (2 cols at `640px+`, 3 cols at `1220px+`), centered `620px` wizard dialog, and `680px` detail dialogs.
 
 ## Signature Patterns
 
-- **Monospace Spec-Strip Matrix**: Compact 2-column inset hardware bar inside every laptop card displaying `CPU`, `GPU`, `RAM`, `Storage`, and wide `Display`.
-- **ChipSelect Grid**: Wrapping tappable preset pills (`min-height: 38px`) with instant custom-input toggle for rapid one-handed spec entry.
-- **Per-Laptop Phone Contacts**: Every laptop maintains its own labeled phone list with direct `tel:` Call, `wa.me` WhatsApp inquiry, and quick-copy chips from its parent shop.
+- **Guided One-At-A-Time Wizard**: 12 focused single-topic steps with animated progress track, auto-centering step pill rail, swipe support, unset-by-default presets (`Don't know / Skip` + `Clear`), and an `All` Overview editor.
+- **Dynamic Spec-Strip Matrix**: Compact 2-column inset hardware bar inside every laptop card displaying only the specs actually logged for that laptop.
+- **ChipSelect & Preset Tiles**: Wrapping tappable preset grids (`min-height: 38px–50px`) with instant custom-input toggle for rapid one-handed spec entry.
+- **Salesman Contacts**: Every laptop and shop maintains labeled contacts with salesman name, direct `tel:` Call, personalized `wa.me` WhatsApp inquiry, and quick-copy chips.

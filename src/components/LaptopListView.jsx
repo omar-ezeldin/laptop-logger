@@ -90,7 +90,7 @@ export function LaptopListView({
           laptop.specs?.ramSize,
           laptop.specs?.storageSize,
           laptop.specs?.screenPanel,
-          ...(laptop.phones || []).map((p) => `${p.label} ${p.number}`),
+          ...(laptop.phones || []).map((p) => `${p.salesmanName || ''} ${p.label || ''} ${p.number || ''}`),
         ]
           .filter(Boolean)
           .join(' ')

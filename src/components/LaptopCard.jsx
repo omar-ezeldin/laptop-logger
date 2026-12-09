@@ -8,10 +8,11 @@ import {
   WhatsAppIcon,
 } from './Icons.jsx';
 import { usePhotoUrl } from '../hooks/usePhotoUrl.js';
-import { formatPrice, formatSpecSummary, getStockMeta } from '../utils/formatters.js';
+import { formatPrice, getPopulatedSpecCells, getStockMeta } from '../utils/formatters.js';
 import {
   buildLaptopInquiryMessage,
   buildWhatsAppUrl,
+  getContactDisplayName,
   sanitizeTelHref,
 } from '../utils/phoneUtils.js';
 
@@ -28,11 +29,15 @@ export function LaptopCard({
   const coverId = laptop.photoIds?.[0] || '';
   const { url: coverUrl } = usePhotoUrl(coverId, true);
   const stock = getStockMeta(laptop.stockStatus);
-  const specSummary = formatSpecSummary(laptop.specs);
+  const specCells = getPopulatedSpecCells(laptop.specs);
   const phones = laptop.phones || [];
-  const primaryPhone = phones[0] || null;
-  const whatsappPhone = phones.find((p) => p.isWhatsApp) || primaryPhone;
-  const inquiryMessage = buildLaptopInquiryMessage(laptop, shop?.name || '');
+  const primaryCallable = phones.find((p) => (p.number || '').trim()) || null;
+  const primaryContact = primaryCallable || phones[0] || null;
+  const whatsappPhone = phones.find((p) => (p.number || '').trim() && p.isWhatsApp) || primaryCallable;
+  const inquiryMessage = buildLaptopInquiryMessage(laptop, shop?.name || '', whatsappPhone);
+
+  const displayBrand = laptop.brand || '';
+  const displayModel = laptop.model || (displayBrand ? '' : 'Untitled Laptop');
 
   return (
     <article className="laptop-card" data-laptop-id={laptop.id}>
@@ -49,14 +54,14 @@ export function LaptopCard({
           }}
           aria-label={
             laptop.photoIds?.length
-              ? `View photos of ${laptop.brand} ${laptop.model}`
-              : `Open details for ${laptop.brand} ${laptop.model}`
+              ? `View photos of ${laptop.brand || ''} ${laptop.model || 'laptop'}`
+              : `Open details for ${laptop.brand || ''} ${laptop.model || 'laptop'}`
           }
         >
           {coverUrl ? (
             <img
               src={coverUrl}
-              alt={`${laptop.brand} ${laptop.model}`}
+              alt={`${laptop.brand || ''} ${laptop.model || 'Laptop'}`.trim()}
               className="laptop-thumb-img"
             />
           ) : (
@@ -74,8 +79,8 @@ export function LaptopCard({
               className="laptop-title-btn"
               onClick={() => onOpenDetail(laptop)}
             >
-              <span className="laptop-brand">{laptop.brand || 'Laptop'}</span>
-              <span className="laptop-model">{laptop.model || 'Untitled Model'}</span>
+              {displayBrand && <span className="laptop-brand">{displayBrand}</span>}
+              {displayModel && <span className="laptop-model">{displayModel}</span>}
             </button>
 
             <button
@@ -89,19 +94,21 @@ export function LaptopCard({
             </button>
           </div>
 
-          <div className="laptop-shop-row">
-            {shop && (
-              <button
-                type="button"
-                className="shop-tag-btn"
-                onClick={() => onOpenShop(shop.id)}
-              >
-                <ShopIcon size={13} />
-                <span>{shop.name}</span>
-              </button>
-            )}
-            <span className={`stock-badge stock-${stock.id}`}>{stock.label}</span>
-          </div>
+          {(shop || stock) && (
+            <div className="laptop-shop-row">
+              {shop && (
+                <button
+                  type="button"
+                  className="shop-tag-btn"
+                  onClick={() => onOpenShop(shop.id)}
+                >
+                  <ShopIcon size={13} />
+                  <span>{shop.name}</span>
+                </button>
+              )}
+              {stock && <span className={`stock-badge stock-${stock.id}`}>{stock.label}</span>}
+            </div>
+          )}
 
           <div className="laptop-price-row">
             <span className="laptop-price">{formatPrice(laptop.price, laptop.currency)}</span>
@@ -110,33 +117,43 @@ export function LaptopCard({
         </div>
       </div>
 
-      <div className="spec-strip" onClick={() => onOpenDetail(laptop)} role="button" tabIndex={0} onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpenDetail(laptop);
-        }
-      }}>
-        <div className="spec-cell">
-          <span className="spec-cell-label">CPU</span>
-          <span className="spec-cell-val">{specSummary.cpu}</span>
+      {specCells.length > 0 ? (
+        <div
+          className="spec-strip"
+          onClick={() => onOpenDetail(laptop)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenDetail(laptop);
+            }
+          }}
+        >
+          {specCells.map((cell, index) => {
+            const isOddLast =
+              specCells.length === 1 ||
+              (specCells.length % 2 === 1 && index === specCells.length - 1);
+            return (
+              <div
+                key={cell.key}
+                className={`spec-cell ${isOddLast ? 'spec-cell-wide' : ''}`}
+              >
+                <span className="spec-cell-label">{cell.label}</span>
+                <span className="spec-cell-val">{cell.value}</span>
+              </div>
+            );
+          })}
         </div>
-        <div className="spec-cell">
-          <span className="spec-cell-label">GPU</span>
-          <span className="spec-cell-val">{specSummary.gpu}</span>
-        </div>
-        <div className="spec-cell">
-          <span className="spec-cell-label">RAM</span>
-          <span className="spec-cell-val">{specSummary.ram}</span>
-        </div>
-        <div className="spec-cell">
-          <span className="spec-cell-label">Storage</span>
-          <span className="spec-cell-val">{specSummary.storage}</span>
-        </div>
-        <div className="spec-cell spec-cell-wide">
-          <span className="spec-cell-label">Display</span>
-          <span className="spec-cell-val">{specSummary.display}</span>
-        </div>
-      </div>
+      ) : (
+        <button
+          type="button"
+          className="spec-strip-empty"
+          onClick={() => onOpenDetail(laptop)}
+        >
+          Specs not set yet — tap to view or add
+        </button>
+      )}
 
       {laptop.extras?.length > 0 && (
         <div className="extras-row">
@@ -150,15 +167,15 @@ export function LaptopCard({
 
       <div className="laptop-card-footer">
         <div className="phone-actions-inline">
-          {primaryPhone ? (
+          {primaryCallable ? (
             <>
               <a
-                href={sanitizeTelHref(primaryPhone.number)}
+                href={sanitizeTelHref(primaryCallable.number)}
                 className="phone-action-link is-call"
-                aria-label={`Call ${primaryPhone.label || 'contact'} ${primaryPhone.number}`}
+                aria-label={`Call ${getContactDisplayName(primaryCallable)} ${primaryCallable.number}`}
               >
                 <PhoneIcon size={14} />
-                <span>{primaryPhone.label || primaryPhone.number}</span>
+                <span>{getContactDisplayName(primaryCallable)}</span>
               </a>
               {whatsappPhone && (
                 <a
@@ -166,7 +183,7 @@ export function LaptopCard({
                   target="_blank"
                   rel="noopener noreferrer"
                   className="phone-action-link is-wa"
-                  aria-label={`WhatsApp ${whatsappPhone.number}`}
+                  aria-label={`WhatsApp ${getContactDisplayName(whatsappPhone)}`}
                 >
                   <WhatsAppIcon size={14} />
                   <span>WhatsApp</span>
@@ -182,13 +199,21 @@ export function LaptopCard({
                 </button>
               )}
             </>
+          ) : primaryContact ? (
+            <button
+              type="button"
+              className="phone-more-tag"
+              onClick={() => onOpenDetail(laptop)}
+            >
+              Salesman: {getContactDisplayName(primaryContact)}
+            </button>
           ) : (
             <button
               type="button"
               className="phone-more-tag"
               onClick={() => onOpenDetail(laptop)}
             >
-              No phone logged
+              No contact logged
             </button>
           )}
         </div>

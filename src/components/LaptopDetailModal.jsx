@@ -16,6 +16,8 @@ import { formatPrice, formatShortDate, getStockMeta } from '../utils/formatters.
 import {
   buildLaptopInquiryMessage,
   buildWhatsAppUrl,
+  getContactDisplayName,
+  getContactSubtitle,
   sanitizeTelHref,
 } from '../utils/phoneUtils.js';
 
@@ -59,7 +61,6 @@ export function LaptopDetailModal({
   if (!laptop) return null;
 
   const stock = getStockMeta(laptop.stockStatus);
-  const inquiry = buildLaptopInquiryMessage(laptop, shop?.name || '');
   const specs = laptop.specs || {};
 
   const specRows = [
@@ -89,7 +90,7 @@ export function LaptopDetailModal({
             <CloseIcon size={20} />
           </button>
           <h2 id="detail-laptop-title" className="modal-title">
-            {[laptop.brand, laptop.model].filter(Boolean).join(' ')}
+            {[laptop.brand, laptop.model].filter(Boolean).join(' ') || 'Untitled Laptop'}
           </h2>
           <button
             type="button"
@@ -120,7 +121,7 @@ export function LaptopDetailModal({
               <span className="laptop-price" style={{ fontSize: 26 }}>
                 {formatPrice(laptop.price, laptop.currency)}
               </span>
-              <span className={`stock-badge stock-${stock.id}`}>{stock.label}</span>
+              {stock && <span className={`stock-badge stock-${stock.id}`}>{stock.label}</span>}
             </div>
 
             {shop && (
@@ -171,55 +172,66 @@ export function LaptopDetailModal({
               </table>
             ) : (
               <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
-                No specs filled out yet.
+                No specs filled out yet. Tap Edit to add any spec.
               </p>
             )}
           </div>
 
           <div className="form-section">
             <h3 className="form-section-title">
-              Phone Numbers ({laptop.phones?.length || 0})
+              Salesman &amp; Phone Numbers ({laptop.phones?.length || 0})
             </h3>
             {laptop.phones?.length > 0 ? (
-              laptop.phones.map((phone) => (
-                <div key={phone.id || phone.number} className="phone-contact-card">
-                  <div className="phone-contact-meta">
-                    <span className="phone-contact-label">{phone.label || 'Contact'}</span>
-                    <span className="phone-contact-number">{phone.number}</span>
-                  </div>
-                  <div className="phone-contact-btns">
-                    <a
-                      href={sanitizeTelHref(phone.number)}
-                      className="phone-action-link is-call"
-                    >
-                      <PhoneIcon size={14} />
-                      <span>Call</span>
-                    </a>
-                    {phone.isWhatsApp && (
-                      <a
-                        href={buildWhatsAppUrl(phone.number, inquiry)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="phone-action-link is-wa"
-                      >
-                        <WhatsAppIcon size={14} />
-                        <span>WhatsApp</span>
-                      </a>
+              laptop.phones.map((phone) => {
+                const displayName = getContactDisplayName(phone);
+                const subtitle = getContactSubtitle(phone);
+                const hasNumber = Boolean((phone.number || '').trim());
+                const inquiry = buildLaptopInquiryMessage(laptop, shop?.name || '', phone);
+                return (
+                  <div key={phone.id || `${phone.salesmanName}-${phone.number}`} className="phone-contact-card">
+                    <div className="phone-contact-meta">
+                      <span className="phone-contact-label">
+                        {displayName}
+                        {subtitle ? ` · ${subtitle}` : ''}
+                      </span>
+                      {hasNumber && <span className="phone-contact-number">{phone.number}</span>}
+                    </div>
+                    {hasNumber && (
+                      <div className="phone-contact-btns">
+                        <a
+                          href={sanitizeTelHref(phone.number)}
+                          className="phone-action-link is-call"
+                        >
+                          <PhoneIcon size={14} />
+                          <span>Call</span>
+                        </a>
+                        {phone.isWhatsApp && (
+                          <a
+                            href={buildWhatsAppUrl(phone.number, inquiry)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="phone-action-link is-wa"
+                          >
+                            <WhatsAppIcon size={14} />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onCopyText(phone.number, 'Phone number copied')}
+                          aria-label={`Copy ${phone.number}`}
+                        >
+                          <CopyIcon size={14} />
+                        </button>
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => onCopyText(phone.number, 'Phone number copied')}
-                      aria-label={`Copy ${phone.number}`}
-                    >
-                      <CopyIcon size={14} />
-                    </button>
                   </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
-                No phone numbers saved on this laptop yet. Tap Edit to add one.
+                No salesman or phone numbers saved yet. Tap Edit to add one.
               </p>
             )}
           </div>

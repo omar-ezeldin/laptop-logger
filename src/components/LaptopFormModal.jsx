@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftIcon,
   CameraIcon,
   CheckIcon,
   CloseIcon,
@@ -12,8 +13,8 @@ import {
 import { ChipSelect } from './ChipSelect.jsx';
 import { usePhotoUrl } from '../hooks/usePhotoUrl.js';
 import { processImageFile } from '../utils/imageProcessor.js';
-import { generateId } from '../utils/formatters.js';
-import { normalizePhoneKey } from '../utils/phoneUtils.js';
+import { formatPrice, generateId } from '../utils/formatters.js';
+import { getContactDisplayName, normalizePhoneKey } from '../utils/phoneUtils.js';
 import {
   BRANDS,
   BUNDLE_EXTRAS,
@@ -21,6 +22,7 @@ import {
   CURRENCIES,
   GPUS,
   GPU_VRAMS,
+  MODEL_SERIES_BY_BRAND,
   OS_OPTIONS,
   PHONE_LABELS,
   PHOTO_CAPTIONS,
@@ -35,6 +37,31 @@ import {
   WARRANTY_OPTIONS,
   createEmptyLaptopDraft,
 } from '../utils/specPresets.js';
+
+const WIZARD_STEPS = [
+  { id: 'shop', shortLabel: 'Shop', title: 'Which shop is this at?', hint: 'Tap a saved shop to continue, add a new one, or skip if unknown.' },
+  { id: 'brand', shortLabel: 'Brand', title: 'What brand is the laptop?', hint: 'Tap a brand preset to continue, or skip if unsure.' },
+  { id: 'model', shortLabel: 'Model', title: 'What is the model name?', hint: 'Pick a series preset or type the model name and optional SKU.' },
+  { id: 'price', shortLabel: 'Price', title: 'What is the price?', hint: 'Enter the quoted price and currency, or skip to fill later.' },
+  { id: 'cpu', shortLabel: 'CPU', title: 'Which processor (CPU)?', hint: 'Choose a CPU family and optional chip number.' },
+  { id: 'gpu', shortLabel: 'GPU', title: 'Which graphics card (GPU)?', hint: 'Pick Integrated or a dedicated GPU. Leave unset if unknown.' },
+  { id: 'ram', shortLabel: 'RAM', title: 'How much RAM?', hint: 'Choose memory capacity and optional RAM type.' },
+  { id: 'storage', shortLabel: 'Storage', title: 'How much SSD storage?', hint: 'Choose storage capacity and optional drive type.' },
+  { id: 'display', shortLabel: 'Display', title: 'What screen specs?', hint: 'Pick size, panel, or refresh rate—leave any unknown option unset.' },
+  { id: 'photos', shortLabel: 'Photos', title: 'Take or attach photos', hint: 'Snap the laptop, spec sticker, or price tag directly.' },
+  { id: 'contacts', shortLabel: 'Salesman', title: 'Salesman & phone numbers', hint: 'Save the salesman name and number for quick calls or WhatsApp.' },
+  { id: 'extras', shortLabel: 'More', title: 'Availability, warranty & notes', hint: 'Optional stock status, warranty, OS, bundle extras, and notes.' },
+];
+
+function createBlankContactRow() {
+  return {
+    id: generateId(),
+    salesmanName: '',
+    number: '',
+    label: 'Salesman',
+    isWhatsApp: true,
+  };
+}
 
 function ExistingPhotoThumb({
   photoId,
@@ -131,9 +158,14 @@ export function LaptopFormModal({
   const isEditing = Boolean(initialLaptop?.id);
 
   const [draft, setDraft] = useState(() => createEmptyLaptopDraft(preselectedShopId, defaultCurrency));
+  const [stepIndex, setStepIndex] = useState(0);
+  const [slideDirection, setSlideDirection] = useState('next');
+  const [viewMode, setViewMode] = useState('wizard'); // 'wizard' | 'overview'
+
   const [creatingShopInline, setCreatingShopInline] = useState(false);
   const [inlineShopName, setInlineShopName] = useState('');
   const [inlineShopLocation, setInlineShopLocation] = useState('');
+  const [inlineShopSalesman, setInlineShopSalesman] = useState('');
   const [inlineShopPhone, setInlineShopPhone] = useState('');
 
   const [pendingPhotos, setPendingPhotos] = useState([]);
@@ -143,10 +175,37 @@ export function LaptopFormModal({
   const [processingPhotos, setProcessingPhotos] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [showCustomBrand, setShowCustomBrand] = useState(false);
+
+  const autoAdvanceTimerRef = useRef(null);
+  const railPillRefs = useRef([]);
+  const stageRef = useRef(null);
+  const swipeStartRef = useRef(null);
+
+  const clearAutoAdvance = useCallback(() => {
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
+    return () => clearAutoAdvance();
+  }, [clearAutoAdvance]);
+
+  useEffect(() => {
+    if (!open) {
+      clearAutoAdvance();
+      return;
+    }
     if (initialLaptop) {
+      const existingPhones = (initialLaptop.phones || []).map((p) => ({
+        id: p.id || generateId(),
+        salesmanName: p.salesmanName || '',
+        number: p.number || '',
+        label: p.label || 'Salesman',
+        isWhatsApp: p.isWhatsApp ?? true,
+      }));
       setDraft({
         ...createEmptyLaptopDraft(initialLaptop.shopId, defaultCurrency),
         ...initialLaptop,
@@ -155,26 +214,37 @@ export function LaptopFormModal({
           ...createEmptyLaptopDraft().specs,
           ...(initialLaptop.specs || {}),
         },
-        phones: (initialLaptop.phones || []).map((p) => ({ ...p })),
+        phones: existingPhones.length > 0 ? existingPhones : [createBlankContactRow()],
         extras: [...(initialLaptop.extras || [])],
         photoIds: [...(initialLaptop.photoIds || [])],
       });
       setCoverPhotoId(initialLaptop.photoIds?.[0] || '');
       setCreatingShopInline(false);
+      setViewMode('overview');
+      setStepIndex(0);
+      setShowCustomBrand(Boolean(initialLaptop.brand) && !BRANDS.includes(initialLaptop.brand));
     } else {
-      const targetShopId = preselectedShopId || shops[0]?.id || '';
-      setDraft(createEmptyLaptopDraft(targetShopId, defaultCurrency));
+      const targetShopId = preselectedShopId || '';
+      setDraft({
+        ...createEmptyLaptopDraft(targetShopId, defaultCurrency),
+        phones: [createBlankContactRow()],
+      });
       setCoverPhotoId('');
-      setCreatingShopInline(shops.length === 0 && !preselectedShopId);
+      setCreatingShopInline(false);
+      setViewMode('wizard');
+      setStepIndex(preselectedShopId ? 1 : 0);
+      setShowCustomBrand(false);
     }
+    setSlideDirection('next');
     setInlineShopName('');
     setInlineShopLocation('');
+    setInlineShopSalesman('');
     setInlineShopPhone('');
     setPendingPhotos([]);
     setRemovedPhotoIds([]);
     setUpdatedCaptions({});
     setFormError('');
-  }, [defaultCurrency, initialLaptop, open, preselectedShopId, shops]);
+  }, [clearAutoAdvance, defaultCurrency, initialLaptop, open, preselectedShopId]);
 
   useEffect(() => {
     return () => {
@@ -184,15 +254,55 @@ export function LaptopFormModal({
     };
   }, [pendingPhotos]);
 
+  useEffect(() => {
+    if (!open || viewMode !== 'wizard') return;
+    const pill = railPillRefs.current[stepIndex];
+    if (pill && typeof pill.scrollIntoView === 'function') {
+      pill.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+    if (stageRef.current) {
+      stageRef.current.scrollTop = 0;
+    }
+  }, [open, stepIndex, viewMode]);
+
+  const currentStep = WIZARD_STEPS[stepIndex] || WIZARD_STEPS[0];
+
+  const goToStep = useCallback(
+    (targetIndex) => {
+      clearAutoAdvance();
+      const clamped = Math.max(0, Math.min(WIZARD_STEPS.length - 1, targetIndex));
+      setSlideDirection(clamped >= stepIndex ? 'next' : 'prev');
+      setStepIndex(clamped);
+      setViewMode('wizard');
+    },
+    [clearAutoAdvance, stepIndex]
+  );
+
+  const scheduleAutoAdvance = useCallback(
+    (fromIndex) => {
+      clearAutoAdvance();
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        autoAdvanceTimerRef.current = null;
+        setSlideDirection('next');
+        setStepIndex(Math.min(WIZARD_STEPS.length - 1, fromIndex + 1));
+      }, 180);
+    },
+    [clearAutoAdvance]
+  );
+
   const selectedShop = useMemo(
     () => shops.find((s) => s.id === draft.shopId) || null,
     [draft.shopId, shops]
   );
 
-  // Quick-fill phone suggestions from selected shop and sibling laptops in the same shop
+  // Quick-fill contact suggestions from selected shop and sibling laptops in the same shop
   const suggestedShopPhones = useMemo(() => {
     if (!draft.shopId || creatingShopInline) return [];
-    const seenKeys = new Set((draft.phones || []).map((p) => normalizePhoneKey(p.number)));
+    const seenKeys = new Set(
+      (draft.phones || [])
+        .map((p) => normalizePhoneKey(p.number))
+        .filter(Boolean)
+    );
     const suggestions = [];
     const candidates = [
       ...(selectedShop?.phones || []),
@@ -210,6 +320,124 @@ export function LaptopFormModal({
     return suggestions;
   }, [allLaptops, creatingShopInline, draft.phones, draft.shopId, selectedShop]);
 
+  const remainingExistingIds = useMemo(
+    () => (draft.photoIds || []).filter((id) => !removedPhotoIds.includes(id)),
+    [draft.photoIds, removedPhotoIds]
+  );
+
+  const isStepFilled = useCallback(
+    (stepId) => {
+      switch (stepId) {
+        case 'shop':
+          return Boolean(draft.shopId) || (creatingShopInline && Boolean(inlineShopName.trim()));
+        case 'brand':
+          return Boolean(draft.brand.trim());
+        case 'model':
+          return Boolean(draft.model.trim() || draft.sku.trim());
+        case 'price':
+          return draft.price !== '' && draft.price !== null && Number.isFinite(Number(draft.price));
+        case 'cpu':
+          return Boolean(draft.specs.cpuFamily || draft.specs.cpuModel.trim());
+        case 'gpu':
+          return Boolean(draft.specs.gpu || draft.specs.gpuVram);
+        case 'ram':
+          return Boolean(draft.specs.ramSize || draft.specs.ramType);
+        case 'storage':
+          return Boolean(draft.specs.storageSize || draft.specs.storageType);
+        case 'display':
+          return Boolean(
+            draft.specs.screenSize || draft.specs.screenPanel || draft.specs.screenRefresh
+          );
+        case 'photos':
+          return remainingExistingIds.length + pendingPhotos.length > 0;
+        case 'contacts':
+          return (draft.phones || []).some(
+            (p) => (p.number || '').trim().length > 0 || (p.salesmanName || '').trim().length > 0
+          );
+        case 'extras':
+          return Boolean(
+            draft.stockStatus ||
+              draft.warranty ||
+              draft.specs.os ||
+              draft.extras.length > 0 ||
+              draft.shortlisted ||
+              draft.notes.trim()
+          );
+        default:
+          return false;
+      }
+    },
+    [
+      creatingShopInline,
+      draft,
+      inlineShopName,
+      pendingPhotos.length,
+      remainingExistingIds.length,
+    ]
+  );
+
+  const getStepSummaryText = useCallback(
+    (stepId) => {
+      switch (stepId) {
+        case 'shop':
+          if (creatingShopInline && inlineShopName.trim()) return inlineShopName.trim();
+          return selectedShop?.name || '';
+        case 'brand':
+          return draft.brand.trim();
+        case 'model':
+          return [draft.model.trim(), draft.sku.trim()].filter(Boolean).join(' · ');
+        case 'price':
+          return draft.price !== '' && draft.price !== null
+            ? formatPrice(Number(draft.price), draft.currency)
+            : '';
+        case 'cpu':
+          return [draft.specs.cpuFamily, draft.specs.cpuModel.trim()].filter(Boolean).join(' ');
+        case 'gpu':
+          return [draft.specs.gpu, draft.specs.gpuVram].filter(Boolean).join(' ');
+        case 'ram':
+          return [draft.specs.ramSize, draft.specs.ramType].filter(Boolean).join(' ');
+        case 'storage':
+          return [draft.specs.storageSize, draft.specs.storageType].filter(Boolean).join(' ');
+        case 'display':
+          return [
+            draft.specs.screenSize,
+            draft.specs.screenPanel,
+            draft.specs.screenRefresh,
+          ]
+            .filter(Boolean)
+            .join(' ');
+        case 'photos': {
+          const count = remainingExistingIds.length + pendingPhotos.length;
+          return count > 0 ? `${count} photo${count === 1 ? '' : 's'}` : '';
+        }
+        case 'contacts': {
+          const valid = (draft.phones || []).filter(
+            (p) => (p.number || '').trim().length > 0 || (p.salesmanName || '').trim().length > 0
+          );
+          return valid.length > 0
+            ? valid.map((c) => getContactDisplayName(c)).join(', ')
+            : '';
+        }
+        case 'extras': {
+          const stockLabel = STOCK_STATUSES.find((s) => s.id === draft.stockStatus)?.label;
+          return [stockLabel, draft.warranty, draft.specs.os, ...draft.extras]
+            .filter(Boolean)
+            .join(' · ');
+        }
+        default:
+          return '';
+      }
+    },
+    [
+      creatingShopInline,
+      draft,
+      inlineShopName,
+      pendingPhotos.length,
+      remainingExistingIds.length,
+      selectedShop,
+    ]
+  );
+
   if (!open) return null;
 
   const updateSpec = (key, value) => {
@@ -220,6 +448,89 @@ export function LaptopFormModal({
         [key]: value,
       },
     }));
+  };
+
+  const clearCurrentStep = () => {
+    clearAutoAdvance();
+    switch (currentStep.id) {
+      case 'shop':
+        setCreatingShopInline(false);
+        setInlineShopName('');
+        setInlineShopLocation('');
+        setInlineShopSalesman('');
+        setInlineShopPhone('');
+        setDraft((prev) => ({ ...prev, shopId: '' }));
+        break;
+      case 'brand':
+        setShowCustomBrand(false);
+        setDraft((prev) => ({ ...prev, brand: '' }));
+        break;
+      case 'model':
+        setDraft((prev) => ({ ...prev, model: '', sku: '' }));
+        break;
+      case 'price':
+        setDraft((prev) => ({ ...prev, price: '' }));
+        break;
+      case 'cpu':
+        setDraft((prev) => ({
+          ...prev,
+          specs: { ...prev.specs, cpuFamily: '', cpuModel: '' },
+        }));
+        break;
+      case 'gpu':
+        setDraft((prev) => ({
+          ...prev,
+          specs: { ...prev.specs, gpu: '', gpuVram: '' },
+        }));
+        break;
+      case 'ram':
+        setDraft((prev) => ({
+          ...prev,
+          specs: { ...prev.specs, ramSize: '', ramType: '' },
+        }));
+        break;
+      case 'storage':
+        setDraft((prev) => ({
+          ...prev,
+          specs: { ...prev.specs, storageSize: '', storageType: '' },
+        }));
+        break;
+      case 'display':
+        setDraft((prev) => ({
+          ...prev,
+          specs: {
+            ...prev.specs,
+            screenSize: '',
+            screenPanel: '',
+            screenRefresh: '',
+          },
+        }));
+        break;
+      case 'photos':
+        for (const p of pendingPhotos) {
+          if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+        }
+        setPendingPhotos([]);
+        setRemovedPhotoIds([...(draft.photoIds || [])]);
+        setCoverPhotoId('');
+        break;
+      case 'contacts':
+        setDraft((prev) => ({ ...prev, phones: [createBlankContactRow()] }));
+        break;
+      case 'extras':
+        setDraft((prev) => ({
+          ...prev,
+          stockStatus: '',
+          warranty: '',
+          extras: [],
+          shortlisted: false,
+          notes: '',
+          specs: { ...prev.specs, os: '' },
+        }));
+        break;
+      default:
+        break;
+    }
   };
 
   const toggleExtra = (extra) => {
@@ -265,18 +576,27 @@ export function LaptopFormModal({
   };
 
   const addPhoneRow = (prefill = null) => {
-    setDraft((prev) => ({
-      ...prev,
-      phones: [
-        ...prev.phones,
-        {
-          id: generateId(),
-          number: prefill?.number || '',
-          label: prefill?.label || 'Salesman',
-          isWhatsApp: prefill?.isWhatsApp ?? true,
-        },
-      ],
-    }));
+    setDraft((prev) => {
+      // If the only existing row is completely blank and we're copying a suggestion, replace the blank row cleanly
+      const isSingleBlank =
+        prefill &&
+        prev.phones.length === 1 &&
+        !prev.phones[0].number.trim() &&
+        !prev.phones[0].salesmanName.trim();
+
+      const newRow = {
+        id: generateId(),
+        salesmanName: prefill?.salesmanName || '',
+        number: prefill?.number || '',
+        label: prefill?.label || 'Salesman',
+        isWhatsApp: prefill?.isWhatsApp ?? true,
+      };
+
+      return {
+        ...prev,
+        phones: isSingleBlank ? [newRow] : [...prev.phones, newRow],
+      };
+    });
   };
 
   const updatePhoneRow = (id, patch) => {
@@ -287,27 +607,61 @@ export function LaptopFormModal({
   };
 
   const removePhoneRow = (id) => {
-    setDraft((prev) => ({
-      ...prev,
-      phones: prev.phones.filter((p) => p.id !== id),
-    }));
+    setDraft((prev) => {
+      const remaining = prev.phones.filter((p) => p.id !== id);
+      return {
+        ...prev,
+        phones: remaining.length > 0 ? remaining : [createBlankContactRow()],
+      };
+    });
+  };
+
+  const handleTouchStart = (e) => {
+    if (viewMode !== 'wizard') return;
+    const target = e.target;
+    if (
+      target.closest('input, textarea, select, .wizard-step-rail, .chip-scroll-row, .photo-preview-strip')
+    ) {
+      swipeStartRef.current = null;
+      return;
+    }
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (e) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start || viewMode !== 'wizard') return;
+    const touch = e.changedTouches?.[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+      if (dx < 0 && stepIndex < WIZARD_STEPS.length - 1) {
+        goToStep(stepIndex + 1);
+      } else if (dx > 0 && stepIndex > 0) {
+        goToStep(stepIndex - 1);
+      }
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    clearAutoAdvance();
     setFormError('');
 
-    if (!draft.brand.trim() && !draft.model.trim()) {
-      setFormError('Please pick a brand or enter the laptop model name.');
+    const hasAnyContent = WIZARD_STEPS.some((s) => isStepFilled(s.id));
+    if (!hasAnyContent) {
+      setFormError('Fill in at least one detail (shop, brand, model, price, photo, or salesman) before saving.');
       return;
     }
 
-    let finalShopId = draft.shopId;
-    if (creatingShopInline || !finalShopId) {
-      if (!inlineShopName.trim()) {
-        setFormError('Please select a shop or enter a new shop name.');
-        return;
-      }
+    if (creatingShopInline && !inlineShopName.trim()) {
+      setFormError('Enter the new shop name or tap Skip / choose an existing shop.');
+      goToStep(0);
+      return;
     }
 
     setSaving(true);
@@ -315,23 +669,27 @@ export function LaptopFormModal({
       const cleanPhones = (draft.phones || [])
         .map((p) => ({
           id: p.id || generateId(),
+          salesmanName: (p.salesmanName || '').trim(),
           number: (p.number || '').trim(),
-          label: (p.label || '').trim() || 'Contact',
+          label: (p.label || '').trim() || 'Salesman',
           isWhatsApp: Boolean(p.isWhatsApp),
         }))
-        .filter((p) => p.number.length > 0);
+        .filter((p) => p.number.length > 0 || p.salesmanName.length > 0);
 
-      if (creatingShopInline || !finalShopId) {
-        const inlinePhones = inlineShopPhone.trim()
-          ? [
-              {
-                id: generateId(),
-                number: inlineShopPhone.trim(),
-                label: 'Shop Line',
-                isWhatsApp: true,
-              },
-            ]
-          : [];
+      let finalShopId = draft.shopId || '';
+      if (creatingShopInline && inlineShopName.trim()) {
+        const inlinePhones =
+          inlineShopPhone.trim() || inlineShopSalesman.trim()
+            ? [
+                {
+                  id: generateId(),
+                  salesmanName: inlineShopSalesman.trim(),
+                  number: inlineShopPhone.trim(),
+                  label: 'Shop Contact',
+                  isWhatsApp: true,
+                },
+              ]
+            : [];
         const createdShop = await onSaveShop({
           name: inlineShopName.trim(),
           location: inlineShopLocation.trim(),
@@ -349,7 +707,7 @@ export function LaptopFormModal({
           ...draft,
           shopId: finalShopId,
           brand: draft.brand.trim(),
-          model: draft.model.trim() || `${draft.brand.trim()} Laptop`,
+          model: draft.model.trim(),
           sku: draft.sku.trim(),
           price: Number.isFinite(parsedPrice) ? parsedPrice : null,
           phones: cleanPhones,
@@ -370,118 +728,110 @@ export function LaptopFormModal({
     }
   };
 
-  const remainingExistingIds = (draft.photoIds || []).filter(
-    (id) => !removedPhotoIds.includes(id)
-  );
+  const currentFilled = isStepFilled(currentStep.id);
+  const progressPct = ((stepIndex + 1) / WIZARD_STEPS.length) * 100;
+  const seriesOptions = MODEL_SERIES_BY_BRAND[draft.brand] || [];
 
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="laptop-form-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
-    >
-      <form className="modal-sheet" onSubmit={handleSubmit}>
-        <div className="modal-header">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onClose}
-            disabled={saving}
-          >
-            Cancel
-          </button>
-          <h2 id="laptop-form-title" className="modal-title">
-            {isEditing ? 'Edit Laptop' : 'Log Laptop'}
-          </h2>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-        </div>
-
-        <div className="modal-body">
-          {formError && (
-            <div
-              role="alert"
-              style={{
-                padding: '10px 12px',
-                borderRadius: '10px',
-                background: 'var(--danger-soft)',
-                color: 'var(--danger)',
-                fontWeight: 700,
-                fontSize: 13,
-              }}
-            >
-              {formError}
-            </div>
-          )}
-
-          {/* Section: Shop */}
-          <div className="form-section">
-            <h3 className="form-section-title">Shop</h3>
-
+  const renderStepContent = () => {
+    switch (currentStep.id) {
+      case 'shop':
+        return (
+          <div className="wizard-step-fields">
             {shops.length > 0 && (
-              <div className="chip-grid" role="group" aria-label="Select shop">
+              <div className="wizard-preset-grid" role="group" aria-label="Select shop">
                 {shops.map((shop) => {
                   const selected = !creatingShopInline && draft.shopId === shop.id;
                   return (
                     <button
                       key={shop.id}
                       type="button"
-                      className={`spec-chip ${selected ? 'is-selected' : ''}`}
+                      className={`wizard-preset-tile ${selected ? 'is-selected' : ''}`}
                       aria-pressed={selected}
                       onClick={() => {
                         setCreatingShopInline(false);
-                        setDraft((prev) => ({ ...prev, shopId: shop.id }));
+                        if (selected) {
+                          clearAutoAdvance();
+                          setDraft((prev) => ({ ...prev, shopId: '' }));
+                        } else {
+                          setDraft((prev) => ({ ...prev, shopId: shop.id }));
+                          scheduleAutoAdvance(0);
+                        }
                       }}
                     >
-                      <ShopIcon size={14} />
-                      <span>{shop.name}</span>
+                      <span className="wizard-preset-main">
+                        <ShopIcon size={15} />
+                        <span>{shop.name}</span>
+                      </span>
+                      {shop.location && (
+                        <span className="wizard-preset-sub">{shop.location}</span>
+                      )}
                     </button>
                   );
                 })}
                 <button
                   type="button"
-                  className={`spec-chip ${creatingShopInline ? 'is-selected' : ''}`}
+                  className={`wizard-preset-tile ${creatingShopInline ? 'is-selected' : ''}`}
                   aria-pressed={creatingShopInline}
-                  onClick={() => setCreatingShopInline((prev) => !prev)}
+                  onClick={() => {
+                    clearAutoAdvance();
+                    setCreatingShopInline((prev) => !prev);
+                    setDraft((prev) => ({ ...prev, shopId: '' }));
+                  }}
                 >
-                  <PlusIcon size={14} />
-                  <span>New Shop</span>
+                  <span className="wizard-preset-main">
+                    <PlusIcon size={15} />
+                    <span>Add New Shop</span>
+                  </span>
                 </button>
               </div>
             )}
 
             {(creatingShopInline || shops.length === 0) && (
               <div className="inline-new-shop-box">
+                {shops.length === 0 && (
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)' }}>
+                    No shops saved yet. Enter the store name below, or tap <strong>Don&apos;t know / Skip</strong>.
+                  </p>
+                )}
                 <label className="field-group">
-                  <span className="field-label">New Shop Name *</span>
+                  <span className="field-label">Shop Name</span>
                   <input
                     type="text"
                     className="text-input"
                     placeholder="e.g. Apex Tech Hub"
                     value={inlineShopName}
-                    onChange={(e) => setInlineShopName(e.target.value)}
+                    onChange={(e) => {
+                      setCreatingShopInline(true);
+                      setInlineShopName(e.target.value);
+                    }}
+                  />
+                </label>
+                <label className="field-group">
+                  <span className="field-label">Mall / Floor / Unit (optional)</span>
+                  <input
+                    type="text"
+                    className="text-input"
+                    placeholder="e.g. Floor 2, Unit B14"
+                    value={inlineShopLocation}
+                    onChange={(e) => setInlineShopLocation(e.target.value)}
                   />
                 </label>
                 <div className="field-row-2">
                   <label className="field-group">
-                    <span className="field-label">Mall / Floor / Unit</span>
+                    <span className="field-label">Salesman Name (optional)</span>
                     <input
                       type="text"
                       className="text-input"
-                      placeholder="e.g. Floor 2, Unit B14"
-                      value={inlineShopLocation}
-                      onChange={(e) => setInlineShopLocation(e.target.value)}
+                      placeholder="e.g. Karim"
+                      value={inlineShopSalesman}
+                      onChange={(e) => setInlineShopSalesman(e.target.value)}
                     />
                   </label>
                   <label className="field-group">
                     <span className="field-label">Shop Phone (optional)</span>
                     <input
                       type="tel"
+                      inputMode="tel"
                       className="text-input"
                       placeholder="+1 555..."
                       value={inlineShopPhone}
@@ -492,136 +842,176 @@ export function LaptopFormModal({
               </div>
             )}
           </div>
+        );
 
-          {/* Section: Identity, Price & Retail Status */}
-          <div className="form-section">
-            <h3 className="form-section-title">Model, Price &amp; Warranty</h3>
-
-            <ChipSelect
-              label="Brand"
-              options={BRANDS}
-              value={draft.brand}
-              onChange={(val) => setDraft((prev) => ({ ...prev, brand: val }))}
-              customPlaceholder="Enter brand (e.g. Framework)"
-            />
-
-            <div className="field-row-2">
-              <label className="field-group">
-                <span className="field-label">Model Name *</span>
-                <input
-                  type="text"
-                  className="text-input"
-                  placeholder="e.g. Legion Slim 5 16"
-                  value={draft.model}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
-                />
-              </label>
-
-              <label className="field-group">
-                <span className="field-label">Part / SKU (optional)</span>
-                <input
-                  type="text"
-                  className="text-input"
-                  placeholder="e.g. 83DH003NUS"
-                  value={draft.sku}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, sku: e.target.value }))}
-                />
-              </label>
+      case 'brand': {
+        const isCustomActive = Boolean(draft.brand) && !BRANDS.includes(draft.brand);
+        return (
+          <div className="wizard-step-fields">
+            <div className="wizard-preset-grid" role="group" aria-label="Brand">
+              {BRANDS.map((brand) => {
+                const selected = draft.brand === brand;
+                return (
+                  <button
+                    key={brand}
+                    type="button"
+                    className={`wizard-preset-tile ${selected ? 'is-selected' : ''}`}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setShowCustomBrand(false);
+                      if (selected) {
+                        clearAutoAdvance();
+                        setDraft((prev) => ({ ...prev, brand: '' }));
+                      } else {
+                        setDraft((prev) => ({ ...prev, brand }));
+                        scheduleAutoAdvance(1);
+                      }
+                    }}
+                  >
+                    <span className="wizard-preset-main">
+                      {selected && <CheckIcon size={15} />}
+                      <span>{brand}</span>
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className={`wizard-preset-tile ${showCustomBrand || isCustomActive ? 'is-selected' : ''}`}
+                aria-pressed={showCustomBrand || isCustomActive}
+                onClick={() => {
+                  clearAutoAdvance();
+                  setShowCustomBrand((prev) => !prev);
+                }}
+              >
+                <span className="wizard-preset-main">
+                  <PlusIcon size={15} />
+                  <span>{isCustomActive ? draft.brand : 'Custom'}</span>
+                </span>
+              </button>
             </div>
 
-            <div className="field-group">
-              <span className="field-label">Price</span>
-              <div className="field-row-price">
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
-                  className="text-input tabular"
-                  placeholder="0"
-                  value={draft.price}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, price: e.target.value }))}
-                />
-                <select
-                  className="select-input"
-                  value={draft.currency}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, currency: e.target.value }))}
-                  aria-label="Currency"
-                >
-                  {CURRENCIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
+            {(showCustomBrand || isCustomActive) && (
+              <input
+                type="text"
+                className="text-input"
+                placeholder="Enter custom brand (e.g. Framework)"
+                value={draft.brand}
+                onChange={(e) => setDraft((prev) => ({ ...prev, brand: e.target.value }))}
+              />
+            )}
+          </div>
+        );
+      }
+
+      case 'model':
+        return (
+          <div className="wizard-step-fields">
+            {seriesOptions.length > 0 && (
+              <div className="field-group">
+                <span className="field-label">{draft.brand} Series Presets</span>
+                <div className="chip-grid" role="group" aria-label="Model series presets">
+                  {seriesOptions.map((series) => {
+                    const selected = draft.model === series || draft.model.startsWith(`${series} `);
+                    return (
+                      <button
+                        key={series}
+                        type="button"
+                        className={`spec-chip ${selected ? 'is-selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setDraft((prev) => ({
+                            ...prev,
+                            model: prev.model === series ? '' : series,
+                          }));
+                        }}
+                      >
+                        {selected && <CheckIcon size={14} />}
+                        <span>{series}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
+
+            <label className="field-group">
+              <span className="field-label">Model Name</span>
+              <input
+                type="text"
+                className="text-input"
+                placeholder="e.g. Legion Slim 5 16"
+                value={draft.model}
+                onChange={(e) => setDraft((prev) => ({ ...prev, model: e.target.value }))}
+              />
+            </label>
+
+            <label className="field-group">
+              <span className="field-label">Part / SKU (optional)</span>
+              <input
+                type="text"
+                className="text-input"
+                placeholder="e.g. 83DH003NUS"
+                value={draft.sku}
+                onChange={(e) => setDraft((prev) => ({ ...prev, sku: e.target.value }))}
+              />
+            </label>
+          </div>
+        );
+
+      case 'price':
+        return (
+          <div className="wizard-step-fields">
+            <label className="field-group">
+              <span className="field-label">Quoted Price</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                className="text-input tabular wizard-price-input"
+                placeholder="0"
+                value={draft.price}
+                onChange={(e) => setDraft((prev) => ({ ...prev, price: e.target.value }))}
+              />
+            </label>
 
             <div className="field-group">
-              <span className="field-label">Availability</span>
-              <div className="chip-grid" role="group" aria-label="Availability">
-                {STOCK_STATUSES.map((status) => {
-                  const selected = draft.stockStatus === status.id;
+              <span className="field-label">Currency</span>
+              <div className="chip-grid" role="group" aria-label="Currency">
+                {CURRENCIES.map((c) => {
+                  const selected = draft.currency === c.code;
                   return (
                     <button
-                      key={status.id}
+                      key={c.code}
                       type="button"
                       className={`spec-chip ${selected ? 'is-selected' : ''}`}
                       aria-pressed={selected}
-                      onClick={() => setDraft((prev) => ({ ...prev, stockStatus: status.id }))}
+                      onClick={() => setDraft((prev) => ({ ...prev, currency: c.code }))}
                     >
                       {selected && <CheckIcon size={14} />}
-                      <span>{status.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <ChipSelect
-              label="Warranty"
-              options={WARRANTY_OPTIONS}
-              value={draft.warranty}
-              onChange={(val) => setDraft((prev) => ({ ...prev, warranty: val }))}
-              customPlaceholder="e.g. 3 Yr ProSupport"
-            />
-
-            <div className="field-group">
-              <span className="field-label">Box &amp; Bundle Extras</span>
-              <div className="chip-grid">
-                {BUNDLE_EXTRAS.map((extra) => {
-                  const selected = draft.extras.includes(extra);
-                  return (
-                    <button
-                      key={extra}
-                      type="button"
-                      className={`spec-chip ${selected ? 'is-selected' : ''}`}
-                      aria-pressed={selected}
-                      onClick={() => toggleExtra(extra)}
-                    >
-                      {selected && <CheckIcon size={14} />}
-                      <span>{extra}</span>
+                      <span>{c.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
           </div>
+        );
 
-          {/* Section: Choose Specs */}
-          <div className="form-section">
-            <h3 className="form-section-title">Choose Specs</h3>
-
+      case 'cpu':
+        return (
+          <div className="wizard-step-fields">
             <ChipSelect
               label="CPU Family"
               options={CPU_FAMILIES}
               value={draft.specs.cpuFamily}
               onChange={(val) => updateSpec('cpuFamily', val)}
-              customPlaceholder="e.g. Ryzen 7 AI 350"
+              customPlaceholder="e.g. Ryzen AI 7 350"
             />
 
             <label className="field-group">
-              <span className="field-label">Exact CPU Chip (optional)</span>
+              <span className="field-label">Exact CPU Model (optional)</span>
               <input
                 type="text"
                 className="text-input"
@@ -630,25 +1020,44 @@ export function LaptopFormModal({
                 onChange={(e) => updateSpec('cpuModel', e.target.value)}
               />
             </label>
+          </div>
+        );
 
+      case 'gpu':
+        return (
+          <div className="wizard-step-fields">
             <ChipSelect
-              label="Graphics (GPU)"
+              label="Graphics Card"
               options={GPUS}
               value={draft.specs.gpu}
-              onChange={(val) => updateSpec('gpu', val)}
+              onChange={(val) => {
+                setDraft((prev) => ({
+                  ...prev,
+                  specs: {
+                    ...prev.specs,
+                    gpu: val,
+                    gpuVram: !val || val === 'Integrated' ? '' : prev.specs.gpuVram,
+                  },
+                }));
+              }}
               customPlaceholder="e.g. RTX 4080"
             />
 
             {draft.specs.gpu && draft.specs.gpu !== 'Integrated' && (
               <ChipSelect
-                label="GPU VRAM"
+                label="GPU VRAM (optional)"
                 options={GPU_VRAMS}
                 value={draft.specs.gpuVram}
                 onChange={(val) => updateSpec('gpuVram', val)}
                 customPlaceholder="e.g. 12GB"
               />
             )}
+          </div>
+        );
 
+      case 'ram':
+        return (
+          <div className="wizard-step-fields">
             <ChipSelect
               label="RAM Capacity"
               options={RAM_SIZES}
@@ -658,15 +1067,20 @@ export function LaptopFormModal({
             />
 
             <ChipSelect
-              label="RAM Type"
+              label="RAM Type (optional)"
               options={RAM_TYPES}
               value={draft.specs.ramType}
               onChange={(val) => updateSpec('ramType', val)}
               customPlaceholder="e.g. DDR5-5600"
             />
+          </div>
+        );
 
+      case 'storage':
+        return (
+          <div className="wizard-step-fields">
             <ChipSelect
-              label="SSD Storage"
+              label="SSD Capacity"
               options={STORAGE_SIZES}
               value={draft.specs.storageSize}
               onChange={(val) => updateSpec('storageSize', val)}
@@ -674,15 +1088,20 @@ export function LaptopFormModal({
             />
 
             <ChipSelect
-              label="Storage Type"
+              label="Storage Type (optional)"
               options={STORAGE_TYPES}
               value={draft.specs.storageType}
               onChange={(val) => updateSpec('storageType', val)}
               customPlaceholder="e.g. Gen5 NVMe"
             />
+          </div>
+        );
 
+      case 'display':
+        return (
+          <div className="wizard-step-fields">
             <ChipSelect
-              label="Screen Size"
+              label="Screen Size (optional)"
               options={SCREEN_SIZES}
               value={draft.specs.screenSize}
               onChange={(val) => updateSpec('screenSize', val)}
@@ -690,7 +1109,7 @@ export function LaptopFormModal({
             />
 
             <ChipSelect
-              label="Panel Type"
+              label="Panel Type (optional)"
               options={SCREEN_PANELS}
               value={draft.specs.screenPanel}
               onChange={(val) => updateSpec('screenPanel', val)}
@@ -698,26 +1117,18 @@ export function LaptopFormModal({
             />
 
             <ChipSelect
-              label="Refresh Rate"
+              label="Refresh Rate (optional)"
               options={SCREEN_REFRESH}
               value={draft.specs.screenRefresh}
               onChange={(val) => updateSpec('screenRefresh', val)}
               customPlaceholder="e.g. 300Hz"
             />
-
-            <ChipSelect
-              label="Operating System"
-              options={OS_OPTIONS}
-              value={draft.specs.os}
-              onChange={(val) => updateSpec('os', val)}
-              customPlaceholder="e.g. Ubuntu"
-            />
           </div>
+        );
 
-          {/* Section: Photos */}
-          <div className="form-section">
-            <h3 className="form-section-title">Photos</h3>
-
+      case 'photos':
+        return (
+          <div className="wizard-step-fields">
             <div className="photo-capture-row">
               <label className="photo-upload-btn">
                 <CameraIcon size={18} />
@@ -802,21 +1213,11 @@ export function LaptopFormModal({
               </div>
             )}
           </div>
+        );
 
-          {/* Section: Phone Numbers (Per Laptop) */}
-          <div className="form-section">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <h3 className="form-section-title">Phone Numbers for This Laptop</h3>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => addPhoneRow()}
-              >
-                <PlusIcon size={14} />
-                <span>Add Number</span>
-              </button>
-            </div>
-
+      case 'contacts':
+        return (
+          <div className="wizard-step-fields">
             {suggestedShopPhones.length > 0 && (
               <div className="field-group">
                 <span className="field-label">Quick-copy from {selectedShop?.name}:</span>
@@ -830,8 +1231,7 @@ export function LaptopFormModal({
                     >
                       <PlusIcon size={13} />
                       <span>
-                        {sp.label ? `${sp.label}: ` : ''}
-                        {sp.number}
+                        {getContactDisplayName(sp)} · {sp.number}
                       </span>
                     </button>
                   ))}
@@ -839,64 +1239,154 @@ export function LaptopFormModal({
               </div>
             )}
 
-            {draft.phones.length === 0 ? (
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
-                Add salesman mobile, WhatsApp, or shop extension specific to this laptop.
-              </p>
-            ) : (
-              draft.phones.map((phone) => (
-                <div key={phone.id} className="phone-row-editor">
-                  <div className="phone-row-inputs">
-                    <input
-                      type="tel"
-                      className="text-input"
-                      placeholder="Phone number (e.g. +1 555...)"
-                      value={phone.number}
-                      onChange={(e) => updatePhoneRow(phone.id, { number: e.target.value })}
-                    />
+            {draft.phones.map((phone) => (
+              <div key={phone.id} className="phone-row-editor">
+                <div className="phone-row-inputs">
+                  <label className="field-group">
+                    <span className="field-label">Salesman Name</span>
                     <input
                       type="text"
                       className="text-input"
-                      list="phone-label-suggestions"
-                      placeholder="Label (e.g. Salesman)"
-                      value={phone.label}
-                      onChange={(e) => updatePhoneRow(phone.id, { label: e.target.value })}
+                      placeholder="e.g. Karim, Ahmed"
+                      value={phone.salesmanName || ''}
+                      onChange={(e) =>
+                        updatePhoneRow(phone.id, { salesmanName: e.target.value })
+                      }
                     />
-                  </div>
-                  <div className="phone-row-controls">
-                    <label className="checkbox-pill">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(phone.isWhatsApp)}
-                        onChange={(e) =>
-                          updatePhoneRow(phone.id, { isWhatsApp: e.target.checked })
-                        }
-                      />
-                      <span>Has WhatsApp</span>
-                    </label>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => removePhoneRow(phone.id)}
-                    >
-                      <TrashIcon size={14} />
-                      <span>Remove</span>
-                    </button>
-                  </div>
+                  </label>
+                  <label className="field-group">
+                    <span className="field-label">Phone Number</span>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      className="text-input"
+                      placeholder="+1 555..."
+                      value={phone.number || ''}
+                      onChange={(e) => updatePhoneRow(phone.id, { number: e.target.value })}
+                    />
+                  </label>
                 </div>
-              ))
-            )}
 
-            <datalist id="phone-label-suggestions">
-              {PHONE_LABELS.map((lbl) => (
-                <option key={lbl} value={lbl} />
-              ))}
-            </datalist>
+                <div className="chip-grid" role="group" aria-label="Contact role">
+                  {PHONE_LABELS.slice(0, 4).map((role) => {
+                    const selected = phone.label === role;
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        className={`spec-chip ${selected ? 'is-selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          updatePhoneRow(phone.id, { label: selected ? '' : role })
+                        }
+                      >
+                        {selected && <CheckIcon size={13} />}
+                        <span>{role}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="phone-row-controls">
+                  <label className="checkbox-pill">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(phone.isWhatsApp)}
+                      onChange={(e) =>
+                        updatePhoneRow(phone.id, { isWhatsApp: e.target.checked })
+                      }
+                    />
+                    <span>Has WhatsApp</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => removePhoneRow(phone.id)}
+                  >
+                    <TrashIcon size={14} />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => addPhoneRow()}
+            >
+              <PlusIcon size={16} />
+              <span>Add Another Contact</span>
+            </button>
           </div>
+        );
 
-          {/* Section: Notes & Shortlist */}
-          <div className="form-section">
-            <h3 className="form-section-title">Notes &amp; Shortlist</h3>
+      case 'extras':
+        return (
+          <div className="wizard-step-fields">
+            <div className="field-group">
+              <span className="field-label">Availability (optional)</span>
+              <div className="chip-grid" role="group" aria-label="Availability">
+                {STOCK_STATUSES.map((status) => {
+                  const selected = draft.stockStatus === status.id;
+                  return (
+                    <button
+                      key={status.id}
+                      type="button"
+                      className={`spec-chip ${selected ? 'is-selected' : ''}`}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          stockStatus: selected ? '' : status.id,
+                        }))
+                      }
+                    >
+                      {selected && <CheckIcon size={14} />}
+                      <span>{status.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <ChipSelect
+              label="Warranty (optional)"
+              options={WARRANTY_OPTIONS}
+              value={draft.warranty}
+              onChange={(val) => setDraft((prev) => ({ ...prev, warranty: val }))}
+              customPlaceholder="e.g. 3 Yr ProSupport"
+            />
+
+            <ChipSelect
+              label="Operating System (optional)"
+              options={OS_OPTIONS}
+              value={draft.specs.os}
+              onChange={(val) => updateSpec('os', val)}
+              customPlaceholder="e.g. Ubuntu"
+            />
+
+            <div className="field-group">
+              <span className="field-label">Box &amp; Bundle Extras (optional)</span>
+              <div className="chip-grid">
+                {BUNDLE_EXTRAS.map((extra) => {
+                  const selected = draft.extras.includes(extra);
+                  return (
+                    <button
+                      key={extra}
+                      type="button"
+                      className={`spec-chip ${selected ? 'is-selected' : ''}`}
+                      aria-pressed={selected}
+                      onClick={() => toggleExtra(extra)}
+                    >
+                      {selected && <CheckIcon size={14} />}
+                      <span>{extra}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <button
               type="button"
@@ -910,35 +1400,224 @@ export function LaptopFormModal({
             </button>
 
             <label className="field-group">
-              <span className="field-label">Shopping Notes</span>
+              <span className="field-label">Notes (optional)</span>
               <textarea
                 className="textarea-input"
-                placeholder="Promotions, installment terms, keyboard layout, display brightness impressions..."
+                placeholder="Promotions, installment terms, keyboard layout, screen impressions..."
                 value={draft.notes}
                 onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
               />
             </label>
           </div>
-        </div>
+        );
 
-        <div className="modal-footer">
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="laptop-form-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      <form className="modal-sheet wizard-sheet" onSubmit={handleSubmit}>
+        <div className="modal-header">
           <button
             type="button"
-            className="btn btn-secondary"
-            style={{ flex: 1 }}
+            className="btn btn-ghost btn-sm"
             onClick={onClose}
             disabled={saving}
           >
             Cancel
           </button>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ flex: 2 }}
-            disabled={saving || processingPhotos}
-          >
-            {saving ? 'Saving...' : isEditing ? 'Update Laptop' : 'Save Laptop'}
-          </button>
+
+          <div className="wizard-header-center">
+            <h2 id="laptop-form-title" className="modal-title">
+              {isEditing ? 'Edit Laptop' : 'Log Laptop'}
+            </h2>
+            <span className="wizard-step-meta tabular">
+              {viewMode === 'overview'
+                ? 'All Properties'
+                : `${currentStep.shortLabel} · ${stepIndex + 1} / ${WIZARD_STEPS.length}`}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                clearAutoAdvance();
+                setViewMode((prev) => (prev === 'wizard' ? 'overview' : 'wizard'));
+              }}
+            >
+              {viewMode === 'wizard' ? 'All' : 'Steps'}
+            </button>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={saving || processingPhotos}>
+              {saving ? 'Saving...' : 'Save'}
+            </button>
+          </div>
+        </div>
+
+        {viewMode === 'wizard' && (
+          <>
+            <div className="wizard-progress-track" aria-hidden="true">
+              <div className="wizard-progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+
+            <div className="wizard-step-rail" role="tablist" aria-label="Logging steps">
+              {WIZARD_STEPS.map((step, idx) => {
+                const active = idx === stepIndex;
+                const filled = isStepFilled(step.id);
+                return (
+                  <button
+                    key={step.id}
+                    ref={(el) => {
+                      railPillRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`wizard-step-pill ${active ? 'is-active' : ''} ${filled ? 'is-filled' : ''}`}
+                    onClick={() => goToStep(idx)}
+                  >
+                    {filled && <CheckIcon size={12} />}
+                    <span>{step.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        <div
+          ref={stageRef}
+          className="modal-body wizard-stage"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          {formError && (
+            <div
+              role="alert"
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: 'var(--danger-soft)',
+                color: 'var(--danger)',
+                fontWeight: 700,
+                fontSize: 13,
+              }}
+            >
+              {formError}
+            </div>
+          )}
+
+          {viewMode === 'overview' ? (
+            <div className="wizard-overview-list">
+              {WIZARD_STEPS.map((step, idx) => {
+                const summary = getStepSummaryText(step.id);
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    className="wizard-overview-row"
+                    onClick={() => goToStep(idx)}
+                  >
+                    <span className="wizard-overview-label">{step.shortLabel}</span>
+                    <span className={`wizard-overview-val ${summary ? '' : 'is-unset'}`}>
+                      {summary || 'Not set'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              key={currentStep.id}
+              className={`wizard-stage-inner ${
+                slideDirection === 'next' ? 'wizard-slide-next' : 'wizard-slide-prev'
+              }`}
+            >
+              <div className="wizard-prompt-head">
+                <div>
+                  <h3 className="wizard-prompt-title">{currentStep.title}</h3>
+                  <p className="wizard-prompt-hint">{currentStep.hint}</p>
+                </div>
+                {currentFilled && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm wizard-clear-btn"
+                    onClick={clearCurrentStep}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {renderStepContent()}
+            </div>
+          )}
+        </div>
+
+        <div className="modal-footer wizard-footer">
+          {viewMode === 'overview' ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                onClick={() => goToStep(0)}
+              >
+                Step-by-Step
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ flex: 2 }}
+                disabled={saving || processingPhotos}
+              >
+                {saving ? 'Saving...' : isEditing ? 'Update Laptop' : 'Save Laptop'}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={stepIndex === 0 || saving}
+                onClick={() => goToStep(stepIndex - 1)}
+              >
+                <ArrowLeftIcon size={16} />
+                <span>Back</span>
+              </button>
+
+              {stepIndex < WIZARD_STEPS.length - 1 ? (
+                <button
+                  type="button"
+                  className={`btn ${currentFilled ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ flex: 1 }}
+                  onClick={() => goToStep(stepIndex + 1)}
+                >
+                  {currentFilled ? 'Next' : "Don't know / Skip"}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={saving || processingPhotos}
+                >
+                  {saving ? 'Saving...' : isEditing ? 'Update Laptop' : 'Save Laptop'}
+                </button>
+              )}
+            </>
+          )}
         </div>
       </form>
     </div>

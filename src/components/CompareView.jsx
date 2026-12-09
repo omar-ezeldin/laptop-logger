@@ -11,6 +11,7 @@ import { formatPrice, getStockMeta } from '../utils/formatters.js';
 import {
   buildLaptopInquiryMessage,
   buildWhatsAppUrl,
+  getContactDisplayName,
   sanitizeTelHref,
 } from '../utils/phoneUtils.js';
 
@@ -127,6 +128,7 @@ export function CompareView({
           {laptops.map((l) => {
             const active = selectedLaptops.some((s) => s.id === l.id);
             const checked = compareIds.includes(l.id);
+            const title = [l.brand, l.model].filter(Boolean).join(' ') || 'Untitled Laptop';
             return (
               <button
                 key={l.id}
@@ -136,9 +138,7 @@ export function CompareView({
                 onClick={() => onToggleCompare(l.id)}
               >
                 {(checked || active) && <CheckIcon size={14} />}
-                <span>
-                  {l.brand} {l.model}
-                </span>
+                <span>{title}</span>
               </button>
             );
           })}
@@ -156,28 +156,29 @@ export function CompareView({
             <thead>
               <tr>
                 <th scope="col">Model</th>
-                {selectedLaptops.map((laptop) => (
-                  <td key={laptop.id}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <ComparePhotoCell
-                        photoId={laptop.photoIds?.[0] || ''}
-                        label={`${laptop.brand} ${laptop.model}`}
-                      />
-                      <button
-                        type="button"
-                        style={{
-                          textAlign: 'left',
-                          fontWeight: 800,
-                          fontSize: 14,
-                          color: 'var(--accent-ink)',
-                        }}
-                        onClick={() => onOpenDetail(laptop)}
-                      >
-                        {laptop.brand} {laptop.model}
-                      </button>
-                    </div>
-                  </td>
-                ))}
+                {selectedLaptops.map((laptop) => {
+                  const title =
+                    [laptop.brand, laptop.model].filter(Boolean).join(' ') || 'Untitled Laptop';
+                  return (
+                    <td key={laptop.id}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <ComparePhotoCell photoId={laptop.photoIds?.[0] || ''} label={title} />
+                        <button
+                          type="button"
+                          style={{
+                            textAlign: 'left',
+                            fontWeight: 800,
+                            fontSize: 14,
+                            color: 'var(--accent-ink)',
+                          }}
+                          onClick={() => onOpenDetail(laptop)}
+                        >
+                          {title}
+                        </button>
+                      </div>
+                    </td>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -208,7 +209,7 @@ export function CompareView({
                   const st = getStockMeta(l.stockStatus);
                   return (
                     <td key={l.id}>
-                      <span className={`stock-badge stock-${st.id}`}>{st.label}</span>
+                      {st ? <span className={`stock-badge stock-${st.id}`}>{st.label}</span> : '—'}
                     </td>
                   );
                 })}
@@ -276,27 +277,42 @@ export function CompareView({
               <tr>
                 <th scope="row">Contact</th>
                 {selectedLaptops.map((l) => {
-                  const first = l.phones?.[0];
-                  const wa = (l.phones || []).find((p) => p.isWhatsApp) || first;
+                  const phones = l.phones || [];
+                  const first = phones.find((p) => (p.number || '').trim()) || phones[0] || null;
+                  const wa = phones.find((p) => (p.number || '').trim() && p.isWhatsApp) || first;
                   const shopName = shopMap.get(l.shopId)?.name || '';
                   if (!first) return <td key={l.id}>—</td>;
+                  const contactName = getContactDisplayName(first);
+                  const hasNumber = Boolean((first.number || '').trim());
                   return (
                     <td key={l.id}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        <a href={sanitizeTelHref(first.number)} className="phone-action-link is-call">
-                          <PhoneIcon size={13} />
-                          <span>Call</span>
-                        </a>
-                        {wa && (
-                          <a
-                            href={buildWhatsAppUrl(wa.number, buildLaptopInquiryMessage(l, shopName))}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="phone-action-link is-wa"
-                          >
-                            <WhatsAppIcon size={13} />
-                            <span>WA</span>
-                          </a>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        {contactName && (
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                            {contactName}
+                          </span>
+                        )}
+                        {hasNumber && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            <a href={sanitizeTelHref(first.number)} className="phone-action-link is-call">
+                              <PhoneIcon size={13} />
+                              <span>Call</span>
+                            </a>
+                            {wa && (wa.number || '').trim() && (
+                              <a
+                                href={buildWhatsAppUrl(
+                                  wa.number,
+                                  buildLaptopInquiryMessage(l, shopName, wa)
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="phone-action-link is-wa"
+                              >
+                                <WhatsAppIcon size={13} />
+                                <span>WA</span>
+                              </a>
+                            )}
+                          </div>
                         )}
                       </div>
                     </td>

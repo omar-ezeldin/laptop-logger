@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { PhoneIcon, PlusIcon, ShopIcon, WhatsAppIcon } from './Icons.jsx';
 import { formatPrice } from '../utils/formatters.js';
-import { buildWhatsAppUrl, sanitizeTelHref } from '../utils/phoneUtils.js';
+import { buildWhatsAppUrl, getContactDisplayName, sanitizeTelHref } from '../utils/phoneUtils.js';
 
 export function ShopsView({
   shops,
@@ -57,8 +57,9 @@ export function ShopsView({
           {shops.map((shop) => {
             const shopLaptops = laptopsByShop.get(shop.id) || [];
             const priced = shopLaptops.filter((l) => typeof l.price === 'number');
-            const firstPhone = shop.phones?.[0] || null;
-            const waPhone = (shop.phones || []).find((p) => p.isWhatsApp) || firstPhone;
+            const firstPhone = (shop.phones || []).find((p) => (p.number || '').trim()) || null;
+            const waPhone =
+              (shop.phones || []).find((p) => (p.number || '').trim() && p.isWhatsApp) || firstPhone;
 
             let priceRangeText = '';
             if (priced.length === 1) {
@@ -105,7 +106,7 @@ export function ShopsView({
                         className="shop-preview-chip"
                         onClick={() => onOpenShopDetail(shop.id)}
                       >
-                        {l.brand} {l.model}
+                        {[l.brand, l.model].filter(Boolean).join(' ') || 'Untitled Laptop'}
                       </button>
                     ))}
                     {shopLaptops.length > 4 && (
@@ -119,7 +120,7 @@ export function ShopsView({
                     {firstPhone && (
                       <a href={sanitizeTelHref(firstPhone.number)} className="phone-action-link is-call">
                         <PhoneIcon size={14} />
-                        <span>{firstPhone.label || firstPhone.number}</span>
+                        <span>{getContactDisplayName(firstPhone)}</span>
                       </a>
                     )}
                     {waPhone && (

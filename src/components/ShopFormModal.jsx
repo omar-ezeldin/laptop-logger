@@ -18,6 +18,7 @@ export function ShopFormModal({ open, initialShop, onSave, onClose }) {
     setPhones(
       (initialShop?.phones || []).map((p) => ({
         id: p.id || generateId(),
+        salesmanName: p.salesmanName || '',
         number: p.number || '',
         label: p.label || 'Shop Line',
         isWhatsApp: Boolean(p.isWhatsApp),
@@ -32,7 +33,7 @@ export function ShopFormModal({ open, initialShop, onSave, onClose }) {
   const addPhone = () => {
     setPhones((prev) => [
       ...prev,
-      { id: generateId(), number: '', label: 'Shop Line', isWhatsApp: true },
+      { id: generateId(), salesmanName: '', number: '', label: 'Salesman', isWhatsApp: true },
     ]);
   };
 
@@ -56,11 +57,12 @@ export function ShopFormModal({ open, initialShop, onSave, onClose }) {
       const cleanPhones = phones
         .map((p) => ({
           id: p.id || generateId(),
-          number: p.number.trim(),
-          label: p.label.trim() || 'Shop Line',
+          salesmanName: (p.salesmanName || '').trim(),
+          number: (p.number || '').trim(),
+          label: (p.label || '').trim() || 'Shop Line',
           isWhatsApp: Boolean(p.isWhatsApp),
         }))
-        .filter((p) => p.number.length > 0);
+        .filter((p) => p.number.length > 0 || p.salesmanName.length > 0);
 
       await onSave({
         ...(initialShop || {}),
@@ -143,37 +145,45 @@ export function ShopFormModal({ open, initialShop, onSave, onClose }) {
 
           <div className="form-section">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <h3 className="form-section-title">Default Shop Phone Numbers</h3>
+              <h3 className="form-section-title">Shop Contacts &amp; Salespeople</h3>
               <button type="button" className="btn btn-secondary btn-sm" onClick={addPhone}>
                 <PlusIcon size={14} />
-                <span>Add Number</span>
+                <span>Add Contact</span>
               </button>
             </div>
 
             {phones.length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
-                Save shop desk or WhatsApp lines here so you can quick-fill them onto laptops logged at this shop.
+                Save salesman names or store phone lines here so you can quick-fill them onto laptops logged at this shop.
               </p>
             ) : (
               phones.map((phone) => (
                 <div key={phone.id} className="phone-row-editor">
                   <div className="phone-row-inputs">
                     <input
+                      type="text"
+                      className="text-input"
+                      placeholder="Salesman / Contact name"
+                      value={phone.salesmanName || ''}
+                      onChange={(e) => updatePhone(phone.id, { salesmanName: e.target.value })}
+                    />
+                    <input
                       type="tel"
+                      inputMode="tel"
                       className="text-input"
                       placeholder="Phone number"
                       value={phone.number}
                       onChange={(e) => updatePhone(phone.id, { number: e.target.value })}
                     />
-                    <input
-                      type="text"
-                      className="text-input"
-                      list="shop-phone-labels"
-                      placeholder="Label"
-                      value={phone.label}
-                      onChange={(e) => updatePhone(phone.id, { label: e.target.value })}
-                    />
                   </div>
+                  <input
+                    type="text"
+                    className="text-input"
+                    list="shop-phone-labels"
+                    placeholder="Role label (e.g. Salesman, Shop Desk)"
+                    value={phone.label}
+                    onChange={(e) => updatePhone(phone.id, { label: e.target.value })}
+                  />
                   <div className="phone-row-controls">
                     <label className="checkbox-pill">
                       <input
